@@ -21,6 +21,7 @@ const IssuedCertificates = () => {
 
   const [certificates, setCertificates] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selectedCertificateId, setSelectedCertificateId] = useState(null);
 
   // ============================================================
   // FETCH CERTIFICATES
@@ -32,7 +33,13 @@ const IssuedCertificates = () => {
 
       const { data } = await api.get('/certificates/');
 
-      setCertificates(Array.isArray(data) ? data : []);
+      const certificateList = Array.isArray(data) ? data : [];
+      setCertificates(certificateList);
+      setSelectedCertificateId((current) => (
+        certificateList.some((certificate) => certificate.id === current)
+          ? current
+          : certificateList[0]?.id || null
+      ));
     } catch (error) {
       console.error('Failed to load certificates:', error);
 
@@ -53,7 +60,9 @@ const IssuedCertificates = () => {
   // STUDENT INFORMATION
   // ============================================================
 
-  const student = certificates[0] || {};
+  const student = certificates.find(
+    (certificate) => certificate.id === selectedCertificateId,
+  ) || certificates[0] || {};
 
   const studentName =
     student.student_name ||
@@ -92,7 +101,7 @@ const IssuedCertificates = () => {
   // ============================================================
 
   const courses = useMemo(() => {
-    const records = certificates[0]?.courses || [];
+    const records = student.courses || [];
     return records.map((course) => ({
       id: course.course_id,
       courseId: course.course_code || course.course_id || 'N/A',
@@ -110,7 +119,7 @@ const IssuedCertificates = () => {
         ? null
         : Number(course.gpa),
     }));
-  }, [certificates]);
+  }, [student]);
 
   const semesterGpa = student.gpa;
   const cumulativeGpa = student.cgpa;
@@ -134,6 +143,49 @@ const IssuedCertificates = () => {
     }
 
     window.print();
+  };
+
+  const openCertificatePdf = async (certificate) => {
+    const preview = window.open('', '_blank');
+    try {
+      const { data } = await api.get(
+        `/certificates/${certificate.certification_id}/download/`,
+        { responseType: 'blob' },
+      );
+      const url = window.URL.createObjectURL(data);
+      if (preview) {
+        preview.location.href = url;
+      } else {
+        const link = document.createElement('a');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.click();
+      }
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      preview?.close();
+      toast.error(error.response?.data?.error || 'Could not open this certificate.');
+    }
+  };
+
+  const downloadCertificatePdf = async (certificate) => {
+    try {
+      const { data } = await api.get(
+        `/certificates/${certificate.certification_id}/download/`,
+        { responseType: 'blob' },
+      );
+      const url = window.URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `certificate_${certificate.course_code || certificate.certification_id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not download this certificate.');
+    }
   };
 
   // ============================================================
@@ -267,7 +319,37 @@ const IssuedCertificates = () => {
         </div>
       </div>
 
-      {/* SINGLE-PAGE CERTIFICATE */}
+      <section aria-label="Certificate archive" style={{ marginBottom: 22, padding: 18, border: '1px solid #e2e8f0', borderRadius: 16, background: '#fff' }}>
+        <h2 style={{ margin: '0 0 12px', color: '#0f172a', fontSize: 18 }}>Certificate Archive</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 10 }}>
+          {certificates.map((certificate) => {
+            const selected = certificate.id === student.id;
+            return (
+              <article key={certificate.id} style={{ padding: 13, border: `1px solid ${selected ? '#2563eb' : '#e2e8f0'}`, borderRadius: 12, background: selected ? '#eff6ff' : '#fff' }}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCertificateId(certificate.id)}
+                  style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'transparent', textAlign: 'left', cursor: 'pointer' }}
+                >
+                  <strong style={{ display: 'block', color: '#0f172a' }}>{certificate.course_title || 'Academic certificate'}</strong>
+                  <span style={{ display: 'block', marginTop: 4, color: '#64748b', fontSize: 13 }}>
+                    {certificate.academic_year || 'Academic year'} · Year {certificate.year} · Semester {certificate.semester}
+                  </span>
+                  <span style={{ display: 'block', marginTop: 4, color: '#64748b', fontSize: 12 }}>
+                    Issued {certificate.issued_at ? new Date(certificate.issued_at).toLocaleDateString() : '—'}
+                  </span>
+                </button>
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button type="button" onClick={() => openCertificatePdf(certificate)} className="toolbar-button" style={{ padding: '7px 10px' }}>Open PDF</button>
+                  <button type="button" onClick={() => downloadCertificatePdf(certificate)} className="toolbar-button" style={{ padding: '7px 10px' }}>Download</button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* SELECTED SEMESTER CERTIFICATE */}
 
       <article className="official-certificate">
         <div className="certificate-inner-border">

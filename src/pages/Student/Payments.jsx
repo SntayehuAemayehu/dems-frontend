@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 import { 
   Upload, CheckCircle, XCircle, Clock, Eye, Copy, RefreshCw,
   CreditCard, DollarSign, FileImage,
@@ -16,6 +17,7 @@ import PaymentStatusBanner from '../../components/PaymentStatusBanner';
 
 const Payments = () => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { payments, balance, isLoading } = useSelector((state) => state.payments);
   const { user } = useSelector((state) => state.auth);
   
@@ -34,6 +36,8 @@ const Payments = () => {
   const [studentDepartment, setStudentDepartment] = useState('');
   const [loadingFee, setLoadingFee] = useState(false);
   const [paymentEligibility, setPaymentEligibility] = useState(null);
+  const [semesterRegistration, setSemesterRegistration] = useState(null);
+  const [registeringSemester, setRegisteringSemester] = useState(false);
   
   // ✅ DYNAMIC BANK LIST - Loaded from backend
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -57,17 +61,63 @@ const Payments = () => {
   // ✅ Payment methods with dynamic details from backend
   const [paymentMethodsList, setPaymentMethodsList] = useState([]);
 
+  const refreshSemesterRegistration = async () => {
+    const { data } = await api.get('/accounts/semester-registration/');
+    setSemesterRegistration(data);
+    if (data.available) {
+      setFormData((current) => ({
+        ...current,
+        semester: data.semester || '',
+        academic_year: data.academic_year || '',
+      }));
+      const eligibility = await api.get('/payments/eligibility/', {
+        params: {
+          semester: data.semester,
+          academic_year: data.academic_year,
+        },
+      });
+      setPaymentEligibility(eligibility.data);
+    } else {
+      const eligibility = await api.get('/payments/eligibility/');
+      setPaymentEligibility(eligibility.data);
+    }
+    return data;
+  };
+
+  const registerForSemester = async () => {
+    setRegisteringSemester(true);
+    try {
+      const { data } = await api.post('/accounts/semester-registration/');
+      toast.success(
+        data.is_retake
+          ? `Registered to retake Year ${data.year_of_study}, Semester ${data.current_semester}.`
+          : 'Semester registration completed.',
+      );
+      await refreshSemesterRegistration();
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not complete semester registration.');
+      if (error.response?.data && typeof error.response.data.can_register === 'boolean') {
+        setSemesterRegistration(error.response.data);
+      }
+    } finally {
+      setRegisteringSemester(false);
+    }
+  };
+
 useEffect(() => {
     // ✅ ORDER MATTERS: config FIRST, then banks, then rebuild methods
     const loadEverything = async () => {
         dispatch(fetchPayments());
         dispatch(fetchBalance());
-        api.get('/payments/eligibility/')
-          .then(({ data }) => setPaymentEligibility(data))
-          .catch(() => setPaymentEligibility({
+        try {
+          await refreshSemesterRegistration();
+        } catch (error) {
+          console.error('Could not load semester registration:', error);
+          setPaymentEligibility({
             can_submit: false,
             reason: 'Payment eligibility could not be checked. Please refresh and try again.',
-          }));
+          });
+        }
         
         // 1️⃣ Fetch admin config (has phone + bank info)
         const config = await fetchPaymentConfig();
@@ -107,6 +157,7 @@ useEffect(() => {
     
     if (chapaRef) {
       const verifyChapa = async () => {
+        let clearPendingReference = false;
         setUploading(true);
         try {
           const response = await api.post('/payments/verify/', {
@@ -115,22 +166,26 @@ useEffect(() => {
           });
 
            if (response.data.success) {
+            clearPendingReference = true;
             toast.success('✅ Chapa Payment Verified!');
             setShowUploadModal(false);
 
             // Refresh history and balance
             dispatch(fetchPayments());
             dispatch(fetchBalance());
+            await refreshSemesterRegistration();
           } else {         
-          
- 
+            const transactionStatus = String(response.data.status || '').toUpperCase();
+            clearPendingReference = ['FAILED', 'CANCELLED', 'EXPIRED'].includes(transactionStatus);
             toast.error(response.data.message || 'Payment pending or failed');
           }
         } catch (error) {
           toast.error('Failed to verify Chapa payment');
         } finally {
           setUploading(false);
-          localStorage.removeItem('pending_chapa_ref');
+          if (clearPendingReference) {
+            localStorage.removeItem('pending_chapa_ref');
+          }
           window.history.replaceState({}, document.title, window.location.pathname);
         }
       };
@@ -449,6 +504,8 @@ const fetchPaymentConfig = async () => {
     data.append('bank_name', formData.bank_name || selectedMethodDetails?.details?.bank_name || '');
     data.append('transaction_date', formData.transaction_date);
     data.append('payment_type', formData.payment_type);
+    if (formData.semester) data.append('semester', formData.semester);
+    if (formData.academic_year) data.append('academic_year', formData.academic_year);
     data.append('payment_method_id', formData.payment_method_id);
     if (formData.phone_number) {
       data.append('phone_number', formData.phone_number);
@@ -467,9 +524,7 @@ const fetchPaymentConfig = async () => {
       setShowUploadModal(false);
       dispatch(fetchPayments());
       dispatch(fetchBalance());
-      api.get('/payments/eligibility/')
-        .then(({ data }) => setPaymentEligibility(data))
-        .catch(() => setPaymentEligibility({ can_submit: false, reason: 'Unable to check payment eligibility.' }));
+      await refreshSemesterRegistration();
       resetForm();
     } catch (error) {
       toast.error(error || 'Upload failed');
@@ -487,8 +542,8 @@ const fetchPaymentConfig = async () => {
       transaction_date: '',
       payment_type: 'SEMESTER',
       receipt_image: null,
-      semester: '',
-      academic_year: '',
+      semester: semesterRegistration?.semester || '',
+      academic_year: semesterRegistration?.academic_year || '',
       payment_method_id: '',
       phone_number: '',
       account_last_digits: '',
@@ -1038,9 +1093,15 @@ const renderBankSelection = () => {
           }}>Manage your payments and view transaction history</p>
         </div>
         <button
-          onClick={() => {
+          onClick={async () => {
             dispatch(fetchPayments());
-            toast.success('Refreshed');
+            dispatch(fetchBalance());
+            try {
+              await refreshSemesterRegistration();
+              toast.success('Refreshed');
+            } catch (error) {
+              toast.error('Could not refresh semester registration.');
+            }
           }}
           style={{
             display: 'flex',
@@ -1062,6 +1123,61 @@ const renderBankSelection = () => {
       <div style={{ marginBottom: '16px' }}>
         <PaymentStatusBanner />
       </div>
+
+      {semesterRegistration?.available && (
+        <section
+          aria-label="Semester registration"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 16,
+            padding: 20,
+            marginBottom: 24,
+            border: '1px solid #bfdbfe',
+            borderRadius: 14,
+            background: '#eff6ff',
+          }}
+        >
+          <div>
+            <h2 style={{ margin: '0 0 6px', color: '#1e3a8a', fontSize: 18 }}>
+              Semester Registration
+            </h2>
+            <p style={{ margin: 0, color: '#334155' }}>
+              {semesterRegistration.academic_year} · Semester {semesterRegistration.semester}
+              {' · '}Payment: {semesterRegistration.payment_status}
+            </p>
+            {semesterRegistration.registered ? (
+              <p style={{ margin: '6px 0 0', color: '#047857', fontWeight: 600 }}>
+                Registered for Year {semesterRegistration.registration_year}, Semester {semesterRegistration.registration_semester}.
+              </p>
+            ) : semesterRegistration.reason ? (
+              <p style={{ margin: '6px 0 0', color: '#475569' }}>
+                {semesterRegistration.reason}
+              </p>
+            ) : null}
+          </div>
+          {semesterRegistration.first_time_documents_required ? (
+            <button
+              type="button"
+              onClick={() => navigate('/upload-documents')}
+              style={{ padding: '10px 14px', border: 0, borderRadius: 9, background: '#1d4ed8', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
+            >
+              Submit first-time documents
+            </button>
+          ) : semesterRegistration.can_register ? (
+            <button
+              type="button"
+              onClick={registerForSemester}
+              disabled={registeringSemester}
+              style={{ padding: '10px 14px', border: 0, borderRadius: 9, background: '#059669', color: '#fff', fontWeight: 600, cursor: registeringSemester ? 'wait' : 'pointer', opacity: registeringSemester ? 0.65 : 1 }}
+            >
+              {registeringSemester ? 'Registering…' : 'Register for semester'}
+            </button>
+          ) : null}
+        </section>
+      )}
 
       {/* Payment Configuration Card - DYNAMIC from backend */}
       {paymentConfig && (

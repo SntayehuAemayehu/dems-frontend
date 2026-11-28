@@ -6,7 +6,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { Modal } from 'antd';
 import { 
-  Plus, BookOpen, Users, Clock, Eye, Video, 
+  Plus, BookOpen, Users, Clock, Eye, EyeOff, Video, 
   Upload, FileText, Trash2, X, Calendar, 
   Paperclip, Download, CheckCircle, AlertCircle,
   Edit, Copy, Link as LinkIcon, MessageSquare,
@@ -164,6 +164,20 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
         }
       },
     });
+  };
+
+  const toggleMaterialVisibility = async (material) => {
+    try {
+      const { data } = await api.patch(`/courses/materials/${material.id}/`, {
+        is_visible: !material.is_visible,
+      });
+      setMaterials((current) => current.map((item) => (
+        item.id === material.id ? data : item
+      )));
+      toast.success(data.is_visible ? 'Material is visible to students.' : 'Material hidden from students.');
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not change material visibility.');
+    }
   };
 
   // ============ ASSIGNMENT FUNCTIONS ============
@@ -847,6 +861,16 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginLeft: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => toggleMaterialVisibility(material)}
+                          title={material.is_visible ? 'Hide from students' : 'Show to students'}
+                          aria-label={`${material.is_visible ? 'Hide' : 'Unhide'} ${material.title} for students`}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 9px', background: material.is_visible ? '#fff7ed' : '#ecfdf5', color: material.is_visible ? '#c2410c' : '#047857', border: 0, borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}
+                        >
+                          {material.is_visible ? <EyeOff size={14} /> : <Eye size={14} />}
+                          {material.is_visible ? 'Hide' : 'Unhide'}
+                        </button>
                         {(material.file_url || material.file) && (
                           <>
                             <button

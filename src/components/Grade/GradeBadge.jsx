@@ -30,8 +30,8 @@ const GradeBadge = ({ grade, percentage, size = 'md' }) => {
         'C+': { bg: '#fef3c7', color: '#92400e' },
         'C': { bg: '#fef3c7', color: '#92400e' },
         'C-': { bg: '#fef3c7', color: '#92400e' },
-        'D+': { bg: '#fef3c7', color: '#92400e' },
         'D': { bg: '#fef3c7', color: '#92400e' },
+        'Fx': { bg: '#ffedd5', color: '#9a3412' },
         'F': { bg: '#fee2e2', color: '#991b1b' },
     };
 

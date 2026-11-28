@@ -81,7 +81,7 @@ const MainLayout = () => {
     ],
     ADMIN: [
       { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
-      { name: 'News', href: '/admin/news', icon: Newspaper },
+      { name: 'News', href: '/admin/dashboard/new', icon: Newspaper },
       { name: 'Proctoring', href: '/admin/proctoring-review', icon: FileText },
       { name: 'Profile', href: '/profile', icon: User },
     ],
@@ -404,7 +404,7 @@ const MainLayout = () => {
           boxShadow: shadow,
           position: 'sticky',
           top: 0,
-          zIndex: ['/admin/dashboard', '/admin/proctoring-review'].includes(location.pathname) ? 999 : 9998,
+          zIndex: (location.pathname.startsWith('/admin/dashboard') || location.pathname === '/admin/proctoring-review') ? 999 : 9998,
           borderBottom: `1px solid ${headerBorder}`,
           transition: 'all 0.3s ease',
         }}>

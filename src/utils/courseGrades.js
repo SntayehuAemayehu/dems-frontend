@@ -5,7 +5,10 @@ export const normalizeResultList = (data) =>
     : [];
 
 export const letterGrade = (total) => {
-  const marks = Number(total) || 0;
+  if (total === null || total === undefined || total === '') {
+    return { letter: 'NON', color: '#6b7280' };
+  }
+  const marks = Number(total);
   if (marks >= 90) return { letter: 'A+', color: '#16a34a' };
   if (marks >= 85) return { letter: 'A', color: '#16a34a' };
   if (marks >= 80) return { letter: 'A-', color: '#16a34a' };
@@ -13,9 +16,10 @@ export const letterGrade = (total) => {
   if (marks >= 70) return { letter: 'B', color: '#2563eb' };
   if (marks >= 65) return { letter: 'B-', color: '#2563eb' };
   if (marks >= 60) return { letter: 'C+', color: '#d97706' };
-  if (marks >= 55) return { letter: 'C', color: '#d97706' };
-  if (marks >= 50) return { letter: 'C-', color: '#d97706' };
-  if (marks >= 45) return { letter: 'D', color: '#dc2626' };
+  if (marks >= 50) return { letter: 'C', color: '#d97706' };
+  if (marks >= 45) return { letter: 'C-', color: '#d97706' };
+  if (marks >= 40) return { letter: 'D', color: '#dc2626' };
+  if (marks >= 35) return { letter: 'Fx', color: '#dc2626' };
   return { letter: 'F', color: '#dc2626' };
 };
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Award, BookOpen, Download, Search, Send, Users } from 'lucide-react';
+import { ArrowLeft, Award, BookOpen, Download, Pencil, Search, Send, Users } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
@@ -24,6 +24,9 @@ const TeacherResults = () => {
   const [search, setSearch] = useState('');
   const [submittingResult, setSubmittingResult] = useState(null);
   const [selectedEnrollmentIds, setSelectedEnrollmentIds] = useState([]);
+  const [editingResult, setEditingResult] = useState(null);
+  const [editMark, setEditMark] = useState('');
+  const [editPossible, setEditPossible] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -107,9 +110,6 @@ const TeacherResults = () => {
   }, [results, search]);
   const loading = loadingCourses || loadingGrades;
   const completedResults = results.filter((row) => Number(row.total_marks_possible) > 0).length;
-  const averagePercentage = completedResults
-    ? results.reduce((sum, row) => sum + Number(row.percentage || 0), 0) / completedResults
-    : 0;
 
   const selectableEnrollmentIds = filteredResults
     .filter((row) => !row.result_submitted_to_department && Number(row.total_marks_possible) > 0)
@@ -165,7 +165,6 @@ const TeacherResults = () => {
         Final: formatAssessmentMarks(student.assessment_grades, 'final'),
         Assignment: formatAssessmentMarks(student.assessment_grades, 'assignment'),
         'Total Mark': `${Number(student.total_marks_obtained || 0).toFixed(1)} / ${Number(student.total_marks_possible || 0).toFixed(1)}`,
-        Percentage: `${Number(student.percentage || 0).toFixed(1)}%`,
         Grade: student.grade_letter || 'NON',
         Status: student.status || 'ACTIVE',
       };
@@ -184,7 +183,7 @@ const TeacherResults = () => {
       autoTable(document, {
         head: [Object.keys(rows[0] || {
           Student: '', 'Student ID': '', Quiz: '', Mid: '', Final: '', Assignment: '', 'Total Mark': '',
-          Percentage: '', Grade: '', Status: '',
+          Grade: '', Status: '',
         })],
         body: rows.map((row) => Object.values(row)),
         styles: { fontSize: 8 },
@@ -208,6 +207,76 @@ const TeacherResults = () => {
       toast.success('Result sent to the Department Head.');
     } catch (error) {
       toast.error(error.response?.data?.error || 'Could not send this result.');
+    } finally {
+      setSubmittingResult(null);
+    }
+  };
+
+  const saveEditedResult = async () => {
+    if (
+      !editingResult
+      || editMark === ''
+      || (Number(editingResult.possible) <= 0 && editPossible === '')
+    ) return;
+    setSubmittingResult(`edit-${editingResult.enrollment_id}`);
+    try {
+      const payload = {
+        category: editingResult.category,
+        marks_obtained: editMark,
+      };
+      if (Number(editingResult.possible) <= 0) {
+        payload.possible_marks = editPossible;
+      }
+      await api.patch(
+        `/courses/teacher/enrollments/${editingResult.enrollment_id}/grades/`,
+        payload,
+      );
+      const { data } = await api.get(`/courses/teacher/course/${selectedCourseId}/grades/`);
+      const course = courses.find((item) => String(item.id) === String(selectedCourseId));
+      setResults((data.students || []).map((student) => ({
+        ...student,
+        course_id: selectedCourseId,
+        course_code: data.course_code || course?.course_code,
+        course_title: data.course_title || course?.title,
+      })));
+      setSelectedEnrollmentIds((current) => current.filter(
+        (id) => id !== editingResult.enrollment_id,
+      ));
+      setEditingResult(null);
+      toast.success('Result updated. Submit it again for approval.');
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not update this result.');
+    } finally {
+      setSubmittingResult(null);
+    }
+  };
+
+  const clearEditedResult = async () => {
+    if (!editingResult || Number(editingResult.possible) <= 0) return;
+    setSubmittingResult(`edit-${editingResult.enrollment_id}`);
+    try {
+      await api.patch(
+        `/courses/teacher/enrollments/${editingResult.enrollment_id}/grades/`,
+        {
+          category: editingResult.category,
+          marks_obtained: null,
+        },
+      );
+      const { data } = await api.get(`/courses/teacher/course/${selectedCourseId}/grades/`);
+      const course = courses.find((item) => String(item.id) === String(selectedCourseId));
+      setResults((data.students || []).map((student) => ({
+        ...student,
+        course_id: selectedCourseId,
+        course_code: data.course_code || course?.course_code,
+        course_title: data.course_title || course?.title,
+      })));
+      setSelectedEnrollmentIds((current) => current.filter(
+        (id) => id !== editingResult.enrollment_id,
+      ));
+      setEditingResult(null);
+      toast.success('Result cleared. The course must be graded again before submission.');
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not clear this result.');
     } finally {
       setSubmittingResult(null);
     }
@@ -340,7 +409,6 @@ const TeacherResults = () => {
             {[
               { label: 'Students', value: results.length, icon: <Users size={18} />, color: '#2563eb' },
               { label: 'Graded', value: completedResults, icon: <Award size={18} />, color: '#059669' },
-              { label: 'Class average', value: `${averagePercentage.toFixed(1)}%`, icon: <BookOpen size={18} />, color: '#7c3aed' },
               { label: 'Awaiting submission', value: results.filter((row) => !row.result_submitted_to_department && Number(row.total_marks_possible) > 0).length, icon: <Send size={18} />, color: '#ea580c' },
             ].map((metric) => (
               <div key={metric.label} style={{ padding: '15px 17px', border: '1px solid #e2e8f0', borderRadius: 15, background: '#fff', boxShadow: '0 5px 18px rgba(15,23,42,.04)' }}>
@@ -367,16 +435,16 @@ const TeacherResults = () => {
                   <th scope="col" style={{ padding: '13px 15px', textAlign: 'left' }}>
                     <input type="checkbox" aria-label="Select all eligible student results" checked={allVisibleSelected} onChange={toggleSelectAll} disabled={!selectableEnrollmentIds.length || Boolean(submittingResult)} />
                   </th>
-                  {['Student', 'Student ID', 'Quiz', 'Mid', 'Final', 'Assignment', 'Total Mark', 'Percentage', 'Grade', 'Submission'].map((heading) => (
+                  {['Student', 'Student ID', 'Quiz', 'Mid', 'Final', 'Assignment', 'Total Mark', 'Grade', 'Submission'].map((heading) => (
                     <th key={heading} scope="col" style={{ padding: '13px 15px', textAlign: 'left', color: '#64748b', fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{heading}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {loadingGrades ? (
-                  <tr><td colSpan="11" style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>Loading grades for {selectedCourse.course_code}…</td></tr>
+                  <tr><td colSpan="10" style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>Loading grades for {selectedCourse.course_code}…</td></tr>
                 ) : filteredResults.length === 0 ? (
-                  <tr><td colSpan="11" style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>{search ? 'No matching students.' : 'No student results are available for this course yet.'}</td></tr>
+                  <tr><td colSpan="10" style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>{search ? 'No matching students.' : 'No student results are available for this course yet.'}</td></tr>
                 ) : filteredResults.map((student, index) => (
                   <tr key={`${student.course_id}-${student.student_id}`} className="teacher-result-row" style={{ borderTop: '1px solid #eef2f7', background: index % 2 ? '#fcfdff' : '#fff' }}>
                     <td style={{ padding: '13px 15px' }}>
@@ -393,6 +461,28 @@ const TeacherResults = () => {
                     {['quiz', 'mid', 'final', 'assignment'].map((category) => (
                       <td key={category} style={{ padding: '13px 15px', color: '#334155', whiteSpace: 'nowrap' }}>
                         {formatAssessmentMarks(student.assessment_grades, category)}
+                        <button
+                          type="button"
+                          aria-label={`Edit ${category} marks for ${student.student_name}`}
+                          title={`Edit ${category} marks`}
+                          onClick={() => {
+                            const possible = Number(student.assessment_grades?.[category]?.possible || 0);
+                            setEditingResult({
+                              enrollment_id: student.enrollment_id,
+                              student_name: student.student_name,
+                              category,
+                              possible,
+                            });
+                            setEditMark(possible > 0
+                              ? String(student.assessment_grades[category].obtained ?? '')
+                              : '');
+                            setEditPossible('');
+                          }}
+                          disabled={Boolean(submittingResult)}
+                          style={{ marginLeft: 7, padding: 4, border: 0, borderRadius: 5, background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer' }}
+                        >
+                          <Pencil size={13} />
+                        </button>
                       </td>
                     ))}
                     <td style={{ padding: '13px 15px', fontWeight: 700, whiteSpace: 'nowrap' }}>
@@ -400,8 +490,7 @@ const TeacherResults = () => {
                         ? `${Number(student.total_marks_obtained || 0).toFixed(1)} / ${Number(student.total_marks_possible).toFixed(1)}`
                         : 'Not graded'}
                     </td>
-                    <td style={{ padding: '13px 15px' }}>{Number(student.total_marks_possible) > 0 ? `${Number(student.percentage || 0).toFixed(1)}%` : '—'}</td>
-                    <td style={{ padding: '13px 15px' }}><GradeBadge grade={student.grade_letter || 'NON'} percentage={student.percentage} size="sm" /></td>
+                    <td style={{ padding: '13px 15px' }}><GradeBadge grade={student.grade_letter || 'NON'} size="sm" /></td>
                     <td style={{ padding: '13px 15px', whiteSpace: 'nowrap' }}>
                       {student.result_submitted_to_department ? (
                         <span style={{ display: 'inline-flex', padding: '6px 10px', borderRadius: 999, color: '#047857', background: '#d1fae5', fontSize: 12, fontWeight: 600 }}>Submitted</span>
@@ -423,6 +512,77 @@ const TeacherResults = () => {
             </table>
           </div>
         </>
+      )}
+      {editingResult && (
+        <div
+          role="presentation"
+          onClick={() => setEditingResult(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(15,23,42,.55)' }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-result-title"
+            onClick={(event) => event.stopPropagation()}
+            style={{ width: 'min(420px, 100%)', padding: 24, borderRadius: 16, background: '#fff', boxShadow: '0 20px 60px rgba(0,0,0,.2)' }}
+          >
+            <h2 id="edit-result-title" style={{ margin: '0 0 8px', color: '#0f172a', fontSize: 20 }}>
+              Edit {editingResult.category} result
+            </h2>
+            <p style={{ margin: '0 0 18px', color: '#64748b' }}>{editingResult.student_name}</p>
+            {Number(editingResult.possible) <= 0 && (
+              <p style={{ margin: '0 0 16px', color: '#64748b', fontSize: 13 }}>
+                No mark is recorded for this category yet. Enter its maximum before adding the result.
+              </p>
+            )}
+            {Number(editingResult.possible) <= 0 && (
+              <label style={{ display: 'block', marginBottom: 14, color: '#334155', fontSize: 14 }}>
+                Maximum marks
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={editPossible}
+                  onChange={(event) => setEditPossible(event.target.value)}
+                  style={{ display: 'block', width: '100%', marginTop: 7, padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 8, boxSizing: 'border-box' }}
+                />
+              </label>
+            )}
+            <label style={{ display: 'block', marginBottom: 18, color: '#334155', fontSize: 14 }}>
+              Marks (maximum {Number(editingResult.possible) > 0
+                ? Number(editingResult.possible).toFixed(2)
+                : (editPossible || '—')})
+              <input
+                autoFocus
+                type="number"
+                min="0"
+                max={Number(editingResult.possible) > 0 ? editingResult.possible : editPossible || undefined}
+                step="0.01"
+                value={editMark}
+                onChange={(event) => setEditMark(event.target.value)}
+                style={{ display: 'block', width: '100%', marginTop: 7, padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 8, boxSizing: 'border-box' }}
+              />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9 }}>
+              {Number(editingResult.possible) > 0 && (
+                <button
+                  type="button"
+                  onClick={clearEditedResult}
+                  disabled={Boolean(submittingResult)}
+                  style={{ marginRight: 'auto', padding: '9px 13px', border: '1px solid #fecaca', borderRadius: 8, background: '#fff7f7', color: '#b91c1c', cursor: 'pointer' }}
+                >
+                  Clear result
+                </button>
+              )}
+              <button type="button" onClick={() => setEditingResult(null)} disabled={Boolean(submittingResult)} style={{ padding: '9px 13px', border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', color: '#334155', cursor: 'pointer' }}>
+                Cancel
+              </button>
+              <button type="button" onClick={saveEditedResult} disabled={Boolean(submittingResult) || editMark === ''} style={{ padding: '9px 13px', border: 0, borderRadius: 8, background: '#2563eb', color: '#fff', cursor: 'pointer', opacity: Boolean(submittingResult) || editMark === '' ? 0.6 : 1 }}>
+                {submittingResult === `edit-${editingResult.enrollment_id}` ? 'Saving…' : 'Save result'}
+              </button>
+            </div>
+          </section>
+        </div>
       )}
     </main>
   );

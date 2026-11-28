@@ -171,7 +171,7 @@ const MyGrades = () => {
             {/* Stats Summary */}
             <div style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(4, 1fr)',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
                 gap: '16px',
                 marginBottom: '24px',
             }} className="grades-grid">
@@ -185,6 +185,18 @@ const MyGrades = () => {
                     <p style={{ fontSize: '12px', color: '#64748b', margin: 0 }}>CGPA</p>
                     <p style={{ fontSize: '28px', fontWeight: 700, color: '#0f172a', margin: '4px 0 0 0' }}>
                         {grades.cgpa || '0.00'}
+                    </p>
+                </div>
+                <div style={{
+                    background: 'white',
+                    borderRadius: '12px',
+                    padding: '20px',
+                    boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)',
+                    borderLeft: '4px solid #06b6d4',
+                }}>
+                    <p style={{ fontSize: '12px', color: '#64748b', margin: 0 }}>Semester GPA</p>
+                    <p style={{ fontSize: '28px', fontWeight: 700, color: '#0f172a', margin: '4px 0 0 0' }}>
+                        {Number(grades.semester_gpa || 0).toFixed(2)}
                     </p>
                 </div>
                 <div style={{

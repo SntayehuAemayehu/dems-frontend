@@ -242,31 +242,41 @@ const Exams = () => {
                         <CheckCircle size={16} style={{ marginRight: '6px' }} /> Already Taken
                       </span>
                     ) : (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleLaunchSEB(exam); }}
-                        disabled={isLaunching}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          padding: '8px 16px',
-                          background: isLaunching ? '#94a3b8' : '#2563eb',
-                          color: 'white',
-                          border: 'none',
-                          borderRadius: '8px',
-                          fontSize: '14px',
-                          fontWeight: 500,
-                          cursor: isLaunching ? 'not-allowed' : 'pointer',
-                          transition: 'all 0.3s ease'
-                        }}
-                        onMouseEnter={(e) => { if (!isLaunching) e.currentTarget.style.background = '#1d4ed8'; }}
-                        onMouseLeave={(e) => { if (!isLaunching) e.currentTarget.style.background = '#2563eb'; }}
-                      >
-                        {isLaunching ? (
-                          <><Loader size={16} className="spin" style={{ marginRight: '6px' }} /> Preparing SEB...</>
-                        ) : (
-                          <><Shield size={16} style={{ marginRight: '6px' }} /> Open with SEB</>
+                      <>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleLaunchSEB(exam); }}
+                          disabled={isLaunching || exam.can_take_exam === false}
+                          title={exam.exam_access_reason || ''}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            padding: '8px 16px',
+                            background: isLaunching || exam.can_take_exam === false ? '#94a3b8' : '#2563eb',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '8px',
+                            fontSize: '14px',
+                            fontWeight: 500,
+                            cursor: isLaunching || exam.can_take_exam === false ? 'not-allowed' : 'pointer',
+                            transition: 'all 0.3s ease'
+                          }}
+                          onMouseEnter={(e) => { if (!isLaunching && exam.can_take_exam !== false) e.currentTarget.style.background = '#1d4ed8'; }}
+                          onMouseLeave={(e) => { if (!isLaunching && exam.can_take_exam !== false) e.currentTarget.style.background = '#2563eb'; }}
+                        >
+                          {isLaunching ? (
+                            <><Loader size={16} className="spin" style={{ marginRight: '6px' }} /> Preparing SEB...</>
+                          ) : exam.can_take_exam === false ? (
+                            'Grade required'
+                          ) : (
+                            <><Shield size={16} style={{ marginRight: '6px' }} /> Open with SEB</>
+                          )}
+                        </button>
+                        {exam.can_take_exam === false && (
+                          <span role="alert" style={{ alignSelf: 'center', color: '#b91c1c', fontSize: 12 }}>
+                            {exam.exam_access_reason || 'A numeric course grade is required.'}
+                          </span>
                         )}
-                      </button>
+                      </>
                     )}
                   </div>
                 </div>

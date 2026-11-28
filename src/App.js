@@ -227,6 +227,7 @@ const AnimatedRoutes = () => {
           
           {/* Admin Routes */}
           <Route path="/admin/dashboard" element={<ProtectedRoute roles={['ADMIN']}><AdminDashboard /></ProtectedRoute>} />
+          <Route path="/admin/dashboard/new" element={<ProtectedRoute roles={['ADMIN']}><AdminDashboard /></ProtectedRoute>} />
           <Route path="/admin/news" element={<ProtectedRoute roles={['ADMIN']}><AdminNews /></ProtectedRoute>} />
           <Route path="/admin/proctoring-review" element={<ProtectedRoute roles={['ADMIN']}><AdminDashboard /></ProtectedRoute>} />
 

@@ -38,6 +38,10 @@ const ExamDetails = () => {
   };
 
   const handleLaunchSEB = async () => {
+    if (exam?.can_take_exam === false) {
+      alert(exam.exam_access_reason || 'A numeric course grade of 0 or higher is required to take this exam.');
+      return;
+    }
     if (!exam?.seb_available) {
       alert("SEB file is not available for this exam.");
       return;
@@ -153,6 +157,10 @@ const ExamDetails = () => {
         ) : isCompleted ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f3f4f6', color: '#6b7280', padding: '16px 32px', borderRadius: '12px', border: '1px solid #e5e7eb', fontSize: '16px', fontWeight: 600 }}>
             <AlertCircle size={20} /> This exam has ended
+          </div>
+        ) : exam.can_take_exam === false ? (
+          <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#fef2f2', color: '#991b1b', padding: '16px 32px', borderRadius: '12px', border: '1px solid #fecaca', fontSize: '16px', fontWeight: 600 }}>
+            <AlertCircle size={20} /> {exam.exam_access_reason || 'A numeric course grade of 0 or higher is required to take this exam.'}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>

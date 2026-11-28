@@ -9,7 +9,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Settings, Users, BookOpen, RefreshCw,
   CheckCircle, XCircle, Clock, DollarSign,
@@ -34,16 +34,19 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/api';
+import AdminNews from './AdminNews';
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isNewsPage = location.pathname === '/admin/dashboard/new';
   const { user, isAuthenticated } = useSelector((state) => state.auth);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(location.state?.adminTab || 'overview');
   const [actionLoading, setActionLoading] = useState(false);
   const [showSmsModal, setShowSmsModal] = useState(false);
   const [smsData, setSmsData] = useState({ type: 'same', message: '', department: '' });
@@ -174,6 +177,12 @@ const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
     is_active: true,
     is_approved: false,
   });
+
+  useEffect(() => {
+    if (location.state?.adminTab) {
+      setActiveTab(location.state.adminTab);
+    }
+  }, [location.state]);
 
   // ============ FETCH FUNCTIONS ============
 
@@ -1505,7 +1514,7 @@ const handleBatchGenerateSchedules = async () => {
 
   // ============ LOADING STATE ============
 
-  if (loading) {
+  if (loading && !isNewsPage) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '400px' }}>
         <div style={{ width: '48px', height: '48px', border: '4px solid #e2e8f0', borderTopColor: '#3b82f6', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
@@ -1790,9 +1799,10 @@ const handleBatchGenerateSchedules = async () => {
               {group.items.map((item) => (
                 <div
                   key={item.id}
-                  className={`sidebar-item ${activeTab === item.id ? 'active' : ''}`}
+                  className={`sidebar-item ${activeTab === item.id || (isNewsPage && item.id === 'news') ? 'active' : ''}`}
                   onClick={() => {
-                    if (item.id === 'news') navigate('/admin/news');
+                    if (item.id === 'news') navigate('/admin/dashboard/new');
+                    else if (isNewsPage) navigate('/admin/dashboard', { state: { adminTab: item.id } });
                     else setActiveTab(item.id);
                     setMobileMenuOpen(false);
                   }}
@@ -1865,6 +1875,10 @@ const handleBatchGenerateSchedules = async () => {
 
       {/* Main Content */}
       <div className="content">
+        {isNewsPage ? (
+          <AdminNews />
+        ) : (
+          <>
    {/* Header */}
 <div style={{
   display: 'flex',
@@ -3405,6 +3419,8 @@ const handleBatchGenerateSchedules = async () => {
 
           </div>
         </div>
+            </>
+          )}
       </div>
       {/* ============ SMS MODAL ============ */}
       {showSmsModal && (
