@@ -77,8 +77,8 @@ const AdminLogin = () => {
     const role = localStorage.getItem('user_role');
     if (token && role === 'ADMIN') {
         return (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', background: '#0f172a' }}>
-                <div style={{ color: 'white', textAlign: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', background: '#ffffff' }}>
+                <div style={{ color: '#334155', textAlign: 'center' }}>
                     <Shield size={48} style={{ margin: '0 auto 16px', color: '#3b82f6' }} />
                     <p>Already logged in as Admin. Redirecting...</p>
                 </div>
@@ -93,7 +93,7 @@ const AdminLogin = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '24px',
-            background: 'linear-gradient(135deg, #0f172a, #1e293b)',
+            background: '#ffffff',
         }}>
             <div style={{
                 background: 'white',
@@ -101,7 +101,8 @@ const AdminLogin = () => {
                 padding: '40px',
                 maxWidth: '440px',
                 width: '100%',
-                boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+                border: '1px solid #e2e8f0',
+                boxShadow: '0 20px 60px rgba(15,23,42,0.12)',
             }}>
                 <Link to="/" style={{
                     display: 'flex', alignItems: 'center', gap: '6px',

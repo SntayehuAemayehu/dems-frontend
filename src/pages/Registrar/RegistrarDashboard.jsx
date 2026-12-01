@@ -69,133 +69,58 @@ const RegistrarDashboard = () => {
       setRefreshing(true);
       setError(null);
       setIsUsingSampleData(false);
-      
-      console.log('🔄 ========================================');
-      console.log('🔄 REGISTRAR: FETCHING STUDENTS');
-      console.log('🔄 ========================================');
-      console.log('👤 User:', user?.email);
-      console.log('👤 Role:', user?.role);
-      
-      let studentsData = [];
-      let source = 'none';
-      
-      // ============================================================
-      // ATTEMPT 1: /auth/registrar/students/
-      // ============================================================
-      try {
-        console.log('📡 Trying /auth/registrar/students/...');
-        const response = await api.get('/auth/registrar/students/');
-        console.log('✅ Response:', response.data);
-        
-        if (response.data && response.data.results) {
-          studentsData = response.data.results;
-          source = 'registrar';
-        } else if (Array.isArray(response.data)) {
-          studentsData = response.data;
-          source = 'registrar';
-        }
-        console.log(`📊 Got ${studentsData.length} students from /auth/registrar/students/`);
-      } catch (e) {
-        console.log('❌ /auth/registrar/students/ failed:', e.message);
+      const response = await api.get('/auth/registrar/students/');
+      const studentsData = Array.isArray(response.data?.results)
+        ? response.data.results
+        : Array.isArray(response.data)
+          ? response.data
+          : null;
+
+      if (!studentsData) {
+        throw new Error('Registrar API returned an invalid student list.');
       }
-      
-      // ============================================================
-      // ATTEMPT 2: /auth/users/?role=STUDENT
-      // ============================================================
-      if (studentsData.length === 0) {
-        try {
-          console.log('📡 Trying /auth/users/?role=STUDENT...');
-          const response = await api.get('/auth/users/?role=STUDENT');
-          console.log('✅ Response:', response.data);
-          
-          if (response.data && response.data.results) {
-            studentsData = response.data.results;
-            source = 'users';
-          } else if (Array.isArray(response.data)) {
-            studentsData = response.data;
-            source = 'users';
-          }
-          console.log(`📊 Got ${studentsData.length} students from /auth/users/`);
-        } catch (e) {
-          console.log('❌ /auth/users/ failed:', e.message);
-        }
-      }
-      
-      // ============================================================
-      // ATTEMPT 3: /students/
-      // ============================================================
-      if (studentsData.length === 0) {
-        try {
-          console.log('📡 Trying /students/...');
-          const response = await api.get('/students/');
-          console.log('✅ Response:', response.data);
-          
-          if (response.data && response.data.results) {
-            studentsData = response.data.results;
-            source = 'students';
-          } else if (Array.isArray(response.data)) {
-            studentsData = response.data;
-            source = 'students';
-          }
-          console.log(`📊 Got ${studentsData.length} students from /students/`);
-        } catch (e) {
-          console.log('❌ /students/ failed:', e.message);
-        }
-      }
-      
-      // ============================================================
-      // PROCESS DATA
-      // ============================================================
-      console.log('📊 ========================================');
-      console.log('📊 TOTAL STUDENTS FOUND:', studentsData.length);
-      console.log('📊 SOURCE:', source);
-      console.log('📊 ========================================');
-      
-      if (studentsData.length > 0) {
-        const processed = studentsData.map((s, i) => ({
-          id: s.id || i + 1,
-          user: {
-            full_name: s.full_name || s.user?.full_name || s.student_name || `Student ${i+1}`,
-            email: s.email || s.user?.email || '',
-          },
-          student_id: s.student_id || s.user?.student_id || '',
-          department: s.department || s.user?.department || s.department_name || 'Not Assigned',
-          payment_status: s.payment_status || 'PENDING',
-          documents_verified: s.documents_verified || false,
-          documents_submitted: s.documents_submitted || false,
-          documents_status: s.documents_status || (s.documents_verified ? 'APPROVED' : 'NOT_SUBMITTED'),
-          documents_rejection_reason: s.documents_rejection_reason || '',
-          is_enrolled: s.is_enrolled || false,
-          grade_8_certificate: s.grade_8_certificate || null,
-          grade_12_certificate: s.grade_12_certificate || null,
-          transcript: s.transcript || null,
-          other_documents: s.other_documents || null,
-          cgpa: s.cgpa || '0.00',
-          notification_sent: s.notification_sent || false,
-        }));
-        
-        setStudents(processed);
-        setFilteredStudents(processed);
-        setDataSource(source);
-        calculateStats(processed);
-        toast.success(`✅ Loaded ${processed.length} students from database`);
+
+      const processed = studentsData.map((student) => ({
+        id: student.id,
+        user: {
+          full_name: student.user?.full_name || '',
+          email: student.user?.email || '',
+        },
+        student_id: student.student_id || '',
+        department: student.department || 'Not Assigned',
+        payment_status: student.payment_status || 'PENDING',
+        documents_verified: student.documents_verified || false,
+        documents_submitted: student.documents_submitted || false,
+        documents_status: student.documents_status || (student.documents_verified ? 'APPROVED' : 'NOT_SUBMITTED'),
+        documents_rejection_reason: student.documents_rejection_reason || '',
+        is_enrolled: student.is_enrolled || false,
+        grade_8_certificate: student.grade_8_certificate || null,
+        grade_12_certificate: student.grade_12_certificate || null,
+        transcript: student.transcript || null,
+        other_documents: student.other_documents || null,
+        cgpa: student.cgpa || '0.00',
+        notification_sent: student.notification_sent || false,
+      }));
+
+      setStudents(processed);
+      setFilteredStudents(processed);
+      setDataSource('registrar');
+      calculateStats(processed);
+      if (processed.length) {
+        toast.success(`Loaded ${processed.length} students from database`);
       } else {
-        setStudents([]);
-        setFilteredStudents([]);
-        setDataSource('none');
-        setError('No students found. Click "Load Sample Data" to test.');
-        toast.info('No students found in database');
+        setError('No student profiles found.');
       }
-      
     } catch (error) {
-      console.error('❌ ERROR:', error);
-      setError('Failed to load students');
-      toast.error('Failed to load students');
+      console.error('Failed to load registrar student profiles:', error);
+      const message = error.response?.data?.detail || error.response?.data?.error || error.message;
+      setError(message || 'Failed to load student profiles.');
+      toast.error(message || 'Failed to load student profiles.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user]);
+  }, []);
 
   // ============ LOAD SAMPLE DATA ============
   const loadSampleData = () => {
@@ -933,8 +858,6 @@ const RegistrarDashboard = () => {
           <div><span style={{ fontSize: '24px', fontWeight: 700, color: '#0f172a', display: 'block', lineHeight: 1.2 }}>{stats.notification_sent}</span><span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>Notified</span></div>
         </div>
       </div>
-
-      
 
       {/* ============ BATCH PROCESSING SECTION ============ */}
       <div style={{

@@ -57,6 +57,7 @@ const FinanceDashboard = () => {
   const [rejectionReason, setRejectionReason] = useState('');
   const [verificationNote, setVerificationNote] = useState('');
   const [receiptImage, setReceiptImage] = useState('');
+  const [receiptContentType, setReceiptContentType] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importFile, setImportFile] = useState(null);
@@ -176,7 +177,9 @@ const FinanceDashboard = () => {
     const rejected = paymentsArray.filter(p => p.status === 'REJECTED').length;
     const rolledback = paymentsArray.filter(p => p.is_rolled_back).length;
     
-    const totalAmount = paymentsArray.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
+    const totalAmount = paymentsArray
+      .filter(p => p.status === 'VERIFIED' && !p.is_rolled_back)
+      .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
     
     const today = new Date().toDateString();
     const weekAgo = new Date();
@@ -401,37 +404,21 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
   const viewReceipt = async (payment) => {
     try {
       if (!payment.receipt_image) {
-        toast.error('No receipt image available');
+        toast.error('No receipt file available');
         return;
       }
-      
-      if (payment.receipt_image.startsWith('http')) {
-        setReceiptImage(payment.receipt_image);
-        setShowReceiptModal(true);
-        return;
-      }
-      
-      try {
-        const response = await api.get(`/payments/${payment.id}/receipt/`, {
-          responseType: 'blob'
-        });
-        const blob = new Blob([response.data], { 
-          type: response.headers['content-type'] || 'image/jpeg' 
-        });
-        const url = window.URL.createObjectURL(blob);
-        setReceiptImage(url);
-        setShowReceiptModal(true);
-      } catch (e) {
-        console.warn('⚠️ Receipt fetch failed:', e);
-        if (payment.receipt_image) {
-          setReceiptImage(payment.receipt_image);
-          setShowReceiptModal(true);
-        }
-      }
-      
+      const response = await api.get(`/payments/${payment.id}/receipt/`, {
+        responseType: 'blob'
+      });
+      const blob = new Blob([response.data], {
+        type: response.headers['content-type'] || 'application/octet-stream'
+      });
+      setReceiptImage(window.URL.createObjectURL(blob));
+      setReceiptContentType(blob.type);
+      setShowReceiptModal(true);
     } catch (error) {
       console.error('Failed to load receipt:', error);
-      toast.error('Failed to load receipt');
+      toast.error(error.response?.data?.error || 'Failed to load receipt');
     }
   };
 
@@ -586,8 +573,8 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
     }
 
     // Add real data
-    payments.filter(p => p.status === 'VERIFIED' && !p.is_rolled_back).forEach(p => {
-      const paymentDate = new Date(p.uploaded_at).toDateString();
+    payments.filter(p => p.status === 'VERIFIED' && !p.is_rolled_back && p.verified_at).forEach(p => {
+      const paymentDate = new Date(p.verified_at).toDateString();
       const dayData = last7Days.find(d => d.fullDate === paymentDate);
       if (dayData) {
         dayData.amount += parseFloat(p.amount) || 0;
@@ -1609,14 +1596,15 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
                           
                           <button
                             onClick={() => viewReceipt(payment)}
+                            disabled={!payment.receipt_image}
                             style={{
                               padding: '6px 10px',
                               border: 'none',
                               borderRadius: '6px',
-                              cursor: 'pointer',
+                              cursor: payment.receipt_image ? 'pointer' : 'not-allowed',
                               transition: 'all 0.3s ease',
-                              background: '#fef3c7',
-                              color: '#d97706',
+                              background: payment.receipt_image ? '#fef3c7' : '#f1f5f9',
+                              color: payment.receipt_image ? '#d97706' : '#94a3b8',
                             }}
                             // 👇 ADD THESE TWO LINES HERE 👇
                             onMouseEnter={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
@@ -2735,7 +2723,13 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
               >×</button>
             </div>
             
-            {receiptImage ? (
+            {receiptImage && receiptContentType === 'application/pdf' ? (
+              <iframe
+                src={receiptImage}
+                title="Payment receipt PDF"
+                style={{ width: '100%', height: '70vh', border: 0 }}
+              />
+            ) : receiptImage && receiptContentType.startsWith('image/') ? (
               <div style={{ textAlign: 'center' }}>
                 <img
                   src={receiptImage}
@@ -2778,6 +2772,8 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
                   </button>
                 </div>
               </div>
+            ) : receiptImage ? (
+              <a href={receiptImage} target="_blank" rel="noreferrer">Open receipt</a>
             ) : (
               <div style={{ textAlign: 'center', padding: '40px' }}>
                 <FileImage size={48} style={{ color: '#d9d9d9', margin: '0 auto 16px' }} />

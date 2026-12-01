@@ -35,6 +35,21 @@ import {
 import toast from 'react-hot-toast';
 import api from '../../api/api';
 import AdminNews from './AdminNews';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from 'recharts';
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
@@ -46,6 +61,7 @@ const AdminDashboard = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [listDisplayLimit, setListDisplayLimit] = useState(10);
   const [activeTab, setActiveTab] = useState(location.state?.adminTab || 'overview');
   const [actionLoading, setActionLoading] = useState(false);
   const [showSmsModal, setShowSmsModal] = useState(false);
@@ -75,6 +91,9 @@ const AdminDashboard = () => {
   const [systemLogs, setSystemLogs] = useState([]);
   const [backupHistory, setBackupHistory] = useState([]);
   const [stats, setStats] = useState({});
+  const [analyticsData, setAnalyticsData] = useState(null);
+  const [analyticsError, setAnalyticsError] = useState('');
+  const showDashboardSummary = activeTab === 'overview' || activeTab === 'system';
   const [proctorSessions, setProctorSessions] = useState([]);
   const [banks, setBanks] = useState([]);
   const [paymentPeriods, setPaymentPeriods] = useState([]);
@@ -387,6 +406,16 @@ const toggleSystemLock = async () => {
         setStats(statsRes.data || {});
       } catch (e) {
         setStats({});
+      }
+
+      try {
+        const analyticsRes = await api.get('/analytics/realtime/dashboard/');
+        setAnalyticsData(analyticsRes.data || null);
+        setAnalyticsError('');
+      } catch (e) {
+        console.error('Failed to load admin analytics:', e);
+        setAnalyticsData(null);
+        setAnalyticsError(e.response?.data?.error || e.message || 'Analytics request failed.');
       }
 
       try {
@@ -1412,6 +1441,49 @@ const handleBatchGenerateSchedules = async () => {
   };
 
   const filteredData = getFilteredData();
+  const displayedListData = filteredData.slice(0, listDisplayLimit);
+
+  const monthlyRevenueData = Object.entries(
+    analyticsData?.payment_analytics?.monthly_payments || {}
+  ).map(([month, value]) => ({
+    month: month.replace('Month ', ''),
+    revenue: Number(value?.total || 0),
+  }));
+
+  const departmentStudentData = (analyticsData?.user_analytics?.students_by_department || [])
+    .filter((item) => item.department)
+    .map((item) => ({
+      department: item.department,
+      students: Number(item.count || 0),
+    }));
+
+  const studentYearData = Object.entries(
+    analyticsData?.user_analytics?.students_by_year || {}
+  ).map(([year, count]) => ({
+    year,
+    students: Number(count || 0),
+  }));
+
+  const scoreDistributionData = Object.entries(
+    analyticsData?.exam_analytics?.score_distribution || {}
+  ).map(([range, count]) => ({
+    range,
+    students: Number(count || 0),
+  }));
+
+  const paymentStatusData = Object.entries(
+    analyticsData?.payment_analytics?.status_breakdown || {}
+  ).map(([status, count]) => ({
+    name: status.charAt(0).toUpperCase() + status.slice(1),
+    value: Number(count || 0),
+  }));
+  const paymentStatusColors = {
+    Pending: '#f59e0b',
+    Need_resubmission: '#8b5cf6',
+    Verified: '#10b981',
+    Rejected: '#ef4444',
+    Rolled_back: '#64748b',
+  };
 
   // ============ RENDER HELPERS ============
 
@@ -1879,6 +1951,8 @@ const handleBatchGenerateSchedules = async () => {
           <AdminNews />
         ) : (
           <>
+            {showDashboardSummary && (
+              <>
    {/* Header */}
 <div style={{
   display: 'flex',
@@ -2054,6 +2128,8 @@ const handleBatchGenerateSchedules = async () => {
             </div>
           </div>
         </div>
+              </>
+            )}
 
         {/* Search Bar */}
         <div style={{
@@ -2121,6 +2197,28 @@ const handleBatchGenerateSchedules = async () => {
               )}
             </select>
           </div>
+          {['users', 'departments', 'courses'].includes(activeTab) && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569', fontSize: '14px' }}>
+              <label htmlFor="admin-list-display-limit">Rows:</label>
+              <select
+                id="admin-list-display-limit"
+                value={listDisplayLimit}
+                onChange={(e) => setListDisplayLimit(Number(e.target.value))}
+                style={{
+                  padding: '10px 12px',
+                  border: '2px solid #e2e8f0',
+                  borderRadius: '8px',
+                  fontSize: '14px',
+                  background: 'white',
+                }}
+              >
+                <option value={10}>10</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+              <span>Showing {Math.min(filteredData.length, listDisplayLimit)} of {filteredData.length}</span>
+            </div>
+          )}
           {(activeTab === 'users' || activeTab === 'courses') && (
             <button
               onClick={() => {
@@ -2263,6 +2361,140 @@ const handleBatchGenerateSchedules = async () => {
                     <p style={{ fontSize: '24px', fontWeight: 700, color: '#f59e0b', margin: 0 }}>{stats.pendingPayments || 0}</p>
                   </div>
                 </div>
+
+                {analyticsData ? (
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                    gap: '20px',
+                    marginTop: '24px',
+                  }}>
+                    <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px' }}>
+                      <h4 style={{ margin: '0 0 16px', color: '#0f172a', fontSize: '15px' }}>Monthly Revenue</h4>
+                      <div style={{ height: '280px' }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <LineChart data={monthlyRevenueData}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+                            <YAxis tick={{ fontSize: 12 }} />
+                            <Tooltip formatter={(value) => [`ETB ${Number(value).toLocaleString()}`, 'Revenue']} />
+                            <Legend />
+                            <Line type="monotone" dataKey="revenue" name="Revenue" stroke="#10b981" strokeWidth={3} dot={{ r: 3 }} />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px' }}>
+                      <h4 style={{ margin: '0 0 16px', color: '#0f172a', fontSize: '15px' }}>Students by Department</h4>
+                      <div style={{ height: '280px' }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={departmentStudentData} layout="vertical" margin={{ left: 20 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis type="number" tick={{ fontSize: 12 }} />
+                            <YAxis type="category" dataKey="department" width={110} tick={{ fontSize: 11 }} />
+                            <Tooltip />
+                            <Legend />
+                            <Bar dataKey="students" name="Students" fill="#3b82f6" radius={[0, 6, 6, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px' }}>
+                      <h4 style={{ margin: '0 0 16px', color: '#0f172a', fontSize: '15px' }}>Students by Academic Year</h4>
+                      <div style={{ height: '280px' }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={studentYearData}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="year" tick={{ fontSize: 12 }} />
+                            <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                            <Tooltip />
+                            <Legend />
+                            <Bar dataKey="students" name="Students" fill="#06b6d4" radius={[6, 6, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px' }}>
+                      <h4 style={{ margin: '0 0 16px', color: '#0f172a', fontSize: '15px' }}>Exam Score Distribution</h4>
+                      <div style={{ height: '280px' }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={scoreDistributionData}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="range" tick={{ fontSize: 12 }} />
+                            <YAxis tick={{ fontSize: 12 }} />
+                            <Tooltip />
+                            <Legend />
+                            <Bar dataKey="students" name="Students" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px' }}>
+                      <h4 style={{ margin: '0 0 16px', color: '#0f172a', fontSize: '15px' }}>Payment Status</h4>
+                      <div style={{ height: '280px' }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={paymentStatusData}
+                              dataKey="value"
+                              nameKey="name"
+                              cx="50%"
+                              cy="50%"
+                              outerRadius={90}
+                              label
+                            >
+                              {paymentStatusData.map((entry) => (
+                                <Cell
+                                  key={entry.name}
+                                  fill={paymentStatusColors[entry.name] || '#94a3b8'}
+                                />
+                              ))}
+                            </Pie>
+                            <Tooltip />
+                            <Legend />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    role="alert"
+                    style={{
+                      marginTop: '24px',
+                      padding: '20px',
+                      border: '1px solid #fecaca',
+                      borderRadius: '12px',
+                      background: '#fef2f2',
+                      color: '#991b1b',
+                    }}
+                  >
+                    <p style={{ margin: '0 0 12px', fontWeight: 600 }}>
+                      Admin analytics charts could not be loaded.
+                    </p>
+                    <p style={{ margin: '0 0 16px', fontSize: '14px' }}>
+                      {analyticsError || 'The analytics endpoint returned no data.'}
+                    </p>
+                    <button
+                      onClick={fetchData}
+                      disabled={refreshing}
+                      style={{
+                        padding: '8px 14px',
+                        border: 'none',
+                        borderRadius: '8px',
+                        background: '#b91c1c',
+                        color: 'white',
+                        cursor: refreshing ? 'wait' : 'pointer',
+                      }}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2285,7 +2517,7 @@ const handleBatchGenerateSchedules = async () => {
                       {filteredData.length === 0 ? (
                         <tr><td colSpan="6" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No users found</td></tr>
                       ) : (
-                        filteredData.map((u) => (
+                        displayedListData.map((u) => (
                           <tr key={u.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
 <td style={{ padding: '10px 12px', fontSize: '14px' }}>
   <div>
@@ -2367,7 +2599,7 @@ const handleBatchGenerateSchedules = async () => {
                       {filteredData.length === 0 ? (
                         <tr><td colSpan="6" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No courses found</td></tr>
                       ) : (
-                        filteredData.map((c) => (
+                        displayedListData.map((c) => (
                           <tr key={c.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                             <td style={{ padding: '10px 12px', fontSize: '14px', fontWeight: 600, color: '#0f172a' }}>{c.course_code}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', color: '#0f172a' }}>{c.title}</td>
@@ -2558,7 +2790,7 @@ const handleBatchGenerateSchedules = async () => {
                 <div style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                   <div>
                     <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#0f172a', margin: 0 }}>Departments</h3>
-                    <p style={{ fontSize: '14px', color: '#64748b', margin: '4px 0 0 0' }}>{departments.length} departments found</p>
+                    <p style={{ fontSize: '14px', color: '#64748b', margin: '4px 0 0 0' }}>{filteredData.length} departments found</p>
                   </div>
                   <button
                     onClick={() => setShowDepartmentModal(true)}
@@ -2578,10 +2810,10 @@ const handleBatchGenerateSchedules = async () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {departments.length === 0 ? (
+                      {filteredData.length === 0 ? (
                         <tr><td colSpan="4" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No departments found</td></tr>
                       ) : (
-                        departments.map((d) => (
+                        displayedListData.map((d) => (
                           <tr key={d.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                             <td style={{ padding: '10px 12px', fontSize: '14px', fontWeight: 500, color: '#0f172a' }}>{d.name}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', color: '#475569' }}><span style={{ background: '#e2e8f0', padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 600 }}>{d.code}</span></td>

@@ -31,6 +31,7 @@ const Payments = () => {
   const [fileList, setFileList] = useState([]);
   const [receiptModal, setReceiptModal] = useState(false);
   const [receiptImage, setReceiptImage] = useState('');
+  const [receiptContentType, setReceiptContentType] = useState('');
   
   const [feeAmount, setFeeAmount] = useState(null);
   const [studentDepartment, setStudentDepartment] = useState('');
@@ -564,13 +565,14 @@ const fetchPaymentConfig = async () => {
         responseType: 'blob'
       });
       const blob = new Blob([response.data], { 
-        type: response.headers['content-type'] || 'image/jpeg' 
+        type: response.headers['content-type'] || 'application/octet-stream'
       });
       const url = window.URL.createObjectURL(blob);
       setReceiptImage(url);
+      setReceiptContentType(blob.type);
       setReceiptModal(true);
     } catch (error) {
-      toast.error('Failed to load receipt');
+      toast.error(error.response?.data?.error || 'Failed to load receipt');
     }
   };
 
@@ -2108,7 +2110,13 @@ const renderBankSelection = () => {
             <h2 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <FileImage size={20} style={{ color: '#3b82f6' }} /> Payment Receipt
             </h2>
-            {receiptImage ? (
+            {receiptImage && receiptContentType === 'application/pdf' ? (
+              <iframe
+                src={receiptImage}
+                title="Payment receipt PDF"
+                style={{ width: '100%', height: '60vh', border: 0 }}
+              />
+            ) : receiptImage && receiptContentType.startsWith('image/') ? (
               <div style={{ textAlign: 'center' }}>
                 <img src={receiptImage} alt="Payment Receipt" style={{ maxWidth: '100%', maxHeight: '60vh', borderRadius: '8px' }} />
                 <div style={{ marginTop: '16px', display: 'flex', gap: '12px', justifyContent: 'center' }}>
@@ -2116,6 +2124,8 @@ const renderBankSelection = () => {
                   <button onClick={() => { const link = document.createElement('a'); link.href = receiptImage; link.download = 'receipt.jpg'; document.body.appendChild(link); link.click(); link.remove(); }} className="btn-secondary" style={{ flex: 1 }}>Download</button>
                 </div>
               </div>
+            ) : receiptImage ? (
+              <a href={receiptImage} target="_blank" rel="noreferrer">Open receipt</a>
             ) : (
               <div style={{ textAlign: 'center', padding: '40px' }}><FileImage size={48} style={{ color: '#d9d9d9', margin: '0 auto 16px' }} /><p>Receipt not available</p></div>
             )}
