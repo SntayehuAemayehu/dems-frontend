@@ -39,6 +39,27 @@ export const downloadCourseFile = async (file, preferredName) => {
   const fileUrl = getMediaUrl(file);
   if (!fileUrl) throw new Error('No file is available to download.');
 
+  const parsedUrl = new URL(fileUrl, window.location.origin);
+  if (parsedUrl.hostname === 'res.cloudinary.com') {
+    const uploadSegment = '/upload/';
+    const uploadIndex = parsedUrl.pathname.indexOf(uploadSegment);
+    if (uploadIndex !== -1) {
+      const afterUpload = parsedUrl.pathname.slice(uploadIndex + uploadSegment.length);
+      if (!afterUpload.startsWith('fl_attachment/')) {
+        parsedUrl.pathname = `${parsedUrl.pathname.slice(0, uploadIndex + uploadSegment.length)}fl_attachment/${afterUpload}`;
+      }
+    }
+
+    const link = document.createElement('a');
+    link.href = parsedUrl.href;
+    link.download = getCourseFileName(file, preferredName);
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return;
+  }
+
   const response = await api.get(fileUrl, { responseType: 'blob' });
   const objectUrl = URL.createObjectURL(response.data);
   const link = document.createElement('a');

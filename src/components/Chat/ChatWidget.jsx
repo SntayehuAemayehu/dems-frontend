@@ -7,7 +7,8 @@ import { Modal } from 'antd';
 import {
   MessageSquare, X, Send, Users, User, RefreshCw, ChevronLeft,
   Plus, Search, UserPlus, Loader, Trash2, Pencil, Check, CheckCheck,
-  Paperclip, Image as ImageIcon, Smile, MoreVertical, ArrowDown,
+  Paperclip, Image as ImageIcon, Smile, MoreVertical, ArrowDown, ArrowRight,
+  Maximize2, Minimize2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getAllPages } from '../../api/api';
@@ -45,6 +46,33 @@ const formatRelative = (iso) => {
   return new Date(iso).toLocaleDateString();
 };
 
+const presenceLabel = (presence) => {
+  if (!presence) return 'Offline';
+  if (presence.status === 'ONLINE') return 'Online';
+  if (presence.status === 'AWAY') return 'Away';
+  if (presence.status === 'BUSY') return 'Busy';
+  if (!presence.last_seen) return 'Offline';
+
+  const elapsed = Math.max(0, Date.now() - new Date(presence.last_seen).getTime());
+  if (elapsed <= 3 * 24 * 60 * 60 * 1000) return 'Last seen recently';
+  if (elapsed <= 7 * 24 * 60 * 60 * 1000) return 'Last seen within a week';
+  if (elapsed <= 30 * 24 * 60 * 60 * 1000) return 'Last seen within a month';
+  return 'Last seen a long time ago';
+};
+
+const apiErrorMessage = (error, fallback) => {
+  const data = error.response?.data;
+  if (typeof data?.error === 'string') return data.error;
+  if (typeof data?.detail === 'string') return data.detail;
+  if (data && typeof data === 'object') {
+    const messages = Object.values(data).flat().filter((value) => typeof value === 'string');
+    if (messages.length) return messages.join(' ');
+  }
+  return error.message || fallback;
+};
+
+const contactIdOf = (contact) => contact?.user?.id ?? contact?.user ?? contact?.id;
+
 // =========================================================
 //  CHAT WIDGET
 // =========================================================
@@ -53,25 +81,33 @@ const ChatWidget = () => {
 
   // ------- state -------
   const [isOpen, setIsOpen] = useState(false);
+  const [isFullScreen, setIsFullScreen] = useState(false);
+  const [showChatActions, setShowChatActions] = useState(false);
+  const [myStatus, setMyStatus] = useState('OFFLINE');
+  const [updatingMyStatus, setUpdatingMyStatus] = useState(false);
   const [rooms, setRooms] = useState([]);
   const [messages, setMessages] = useState([]);
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [messageInput, setMessageInput] = useState('');
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [sending, setSending] = useState(false);
   const [users, setUsers] = useState([]);
   const [showUserList, setShowUserList] = useState(false);
+  const [startingUserId, setStartingUserId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [conversationSearch, setConversationSearch] = useState('');
   const [messageSearch, setMessageSearch] = useState('');
   const [showMessageSearch, setShowMessageSearch] = useState(false);
   const [statuses, setStatuses] = useState({});
-  const [typingUsers, setTypingUsers] = useState({}); // roomId -> {userId: name}
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
   const [initialUsersLoaded, setInitialUsersLoaded] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [editingMessage, setEditingMessage] = useState(null);
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const typingTimeoutRef = useRef(null);
 
   // ------- refs -------
   const messagesEndRef = useRef(null);
@@ -80,6 +116,9 @@ const ChatWidget = () => {
   const selectedRoomIdRef = useRef(null);
   const pollingRef = useRef(null);
   const lastMessageIdRef = useRef(null);
+  const messagesPageRef = useRef(1);
+  const loadingOlderMessagesRef = useRef(false);
+  const roomsLoadedRef = useRef(false);
 
   // keep selected room id in a ref for polling
   useEffect(() => {
@@ -105,32 +144,29 @@ const ChatWidget = () => {
     if (!isAuthenticated || !roomId) return;
     if (!silent) setLoadingMessages(true);
     try {
-      let newMessages;
-      if (silent) {
-        const latestPage = await api.get(`/chat/rooms/${roomId}/messages/?page=1`);
-        newMessages = Array.isArray(latestPage.data)
-          ? latestPage.data
-          : latestPage.data?.results || [];
-      } else {
-        newMessages = await getAllPages(`/chat/rooms/${roomId}/messages/`);
-      }
+      const response = await api.get(`/chat/rooms/${roomId}/messages/?page=1`);
+      if (selectedRoomIdRef.current !== roomId) return;
+      const newMessages = Array.isArray(response.data)
+        ? response.data
+        : response.data?.results || [];
       // newest first from backend → reverse for top-to-bottom
       const ordered = [...newMessages].reverse();
       if (silent) {
         setMessages((current) => {
           const storedMessages = current.filter((message) => !message._optimistic);
           const optimisticMessages = current.filter((message) => message._optimistic);
-          const byId = new Map(storedMessages.map((message) => [message.id, message]));
-          ordered.forEach((message) => byId.set(message.id, message));
+          const currentIds = new Set(storedMessages.map((message) => message.id));
+          const latestById = new Map(ordered.map((message) => [message.id, message]));
           return [
-            ...[...byId.values()].sort(
-              (left, right) => new Date(left.created_at) - new Date(right.created_at),
-            ),
+            ...storedMessages.map((message) => latestById.get(message.id) || message),
+            ...ordered.filter((message) => !currentIds.has(message.id)),
             ...optimisticMessages,
           ];
         });
       } else {
         setMessages(ordered);
+        messagesPageRef.current = 1;
+        setHasMoreMessages(Boolean(response.data?.next));
       }
 
       const newest = ordered[ordered.length - 1];
@@ -142,33 +178,74 @@ const ChatWidget = () => {
           ? el.scrollHeight - el.scrollTop - el.clientHeight < 150
           : true;
         if (nearBottom || !silent) scrollToBottom();
+        markMessagesAsRead(roomId);
       }
-      await markMessagesAsRead(roomId);
     } catch (e) {
       console.error('Failed to fetch conversation history:', e);
       if (!silent) toast.error('Could not load conversation history.');
     } finally {
-      if (!silent) setLoadingMessages(false);
+      if (!silent && selectedRoomIdRef.current === roomId) setLoadingMessages(false);
     }
   }, [isAuthenticated, markMessagesAsRead]);
+
+  const fetchOlderMessages = useCallback(async (roomId) => {
+    if (!isAuthenticated || !roomId || !hasMoreMessages || loadingOlderMessagesRef.current) return;
+    const scrollElement = messagesScrollRef.current;
+    const previousHeight = scrollElement?.scrollHeight || 0;
+    const previousTop = scrollElement?.scrollTop || 0;
+    const nextPage = messagesPageRef.current + 1;
+    loadingOlderMessagesRef.current = true;
+    setLoadingOlderMessages(true);
+    try {
+      const response = await api.get(`/chat/rooms/${roomId}/messages/?page=${nextPage}`);
+      if (selectedRoomIdRef.current !== roomId) return;
+      const pageMessages = Array.isArray(response.data)
+        ? response.data
+        : response.data?.results || [];
+      const olderMessages = [...pageMessages].reverse();
+      const olderIds = new Set(olderMessages.map((message) => message.id));
+      setMessages((current) => [
+        ...olderMessages,
+        ...current.filter((message) => !olderIds.has(message.id)),
+      ]);
+      messagesPageRef.current = nextPage;
+      setHasMoreMessages(Boolean(response.data?.next));
+      requestAnimationFrame(() => {
+        if (scrollElement) {
+          scrollElement.scrollTop = scrollElement.scrollHeight - previousHeight + previousTop;
+        }
+      });
+    } catch (error) {
+      console.error('Failed to load older messages:', error);
+      toast.error('Could not load older messages.');
+    } finally {
+      loadingOlderMessagesRef.current = false;
+      setLoadingOlderMessages(false);
+    }
+  }, [hasMoreMessages, isAuthenticated]);
+
   const fetchRooms = useCallback(async () => {
     if (!isAuthenticated || !user) return;
-    setLoadingRooms(true);
+    if (!roomsLoadedRef.current) setLoadingRooms(true);
     try {
       const list = await getAllPages('/chat/rooms/');
       setRooms(list);
       const total = list.reduce((t, r) => t + (r.unread_count || 0), 0);
       setUnreadCount(total);
+      roomsLoadedRef.current = true;
     } catch (e) {
       console.error("Failed to fetch rooms", e);
-      setRooms([]);
+      if (!roomsLoadedRef.current) {
+        setRooms([]);
+        setUnreadCount(0);
+      }
     } finally {
-      setLoadingRooms(false); // ✅ Forces loader to stop
+      setLoadingRooms(false);
     }
-  }, [isAuthenticated, user]); // ✅ Dependencies fixed
+  }, [isAuthenticated, user]);
 
-  const fetchUsers = useCallback(async () => {
-    if (!isAuthenticated || !user || initialUsersLoaded) return;
+  const fetchUsers = useCallback(async ({ force = false } = {}) => {
+    if (!isAuthenticated || !user || (initialUsersLoaded && !force)) return;
     setIsLoadingUsers(true);
     try {
       let data = [];
@@ -179,7 +256,13 @@ const ChatWidget = () => {
         const res = await api.get('/auth/users/');
         data = Array.isArray(res.data) ? res.data : (res.data?.results || []);
       }
-      const filtered = data.filter((u) => (u.user || u.id) !== user?.id);
+      const currentEmail = (user.email || '').trim().toLowerCase();
+      const filtered = data.filter((contact) => {
+        const contactId = contactIdOf(contact);
+        const contactEmail = (contact.email || contact.user?.email || '').trim().toLowerCase();
+        return String(contactId) !== String(user.id)
+          && (!currentEmail || contactEmail !== currentEmail);
+      });
       setUsers(filtered);
       setInitialUsersLoaded(true);
     } catch (e) {
@@ -203,10 +286,36 @@ const ChatWidget = () => {
     }
   }, [isAuthenticated]);
 
+  const fetchMyStatus = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const { data } = await api.get('/chat/status/');
+      setMyStatus(data.status || 'OFFLINE');
+    } catch (error) {
+      console.error('Could not load your chat presence:', error);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    fetchMyStatus();
+  }, [fetchMyStatus]);
 
   // =========================================================
   //  Actions
   // =========================================================
+  const updateMyStatus = async (nextStatus) => {
+    if (updatingMyStatus || nextStatus === myStatus) return;
+    setUpdatingMyStatus(true);
+    try {
+      const { data } = await api.post('/chat/status/', { status: nextStatus });
+      setMyStatus(data.status);
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not update your chat status.');
+    } finally {
+      setUpdatingMyStatus(false);
+    }
+  };
+
   const scrollToBottom = useCallback((smooth = true) => {
     requestAnimationFrame(() => {
       messagesEndRef.current?.scrollIntoView({
@@ -215,6 +324,65 @@ const ChatWidget = () => {
       });
     });
   }, []);
+
+  const clearChatHistory = useCallback(() => {
+    if (!selectedRoom) return;
+    const roomId = selectedRoom.id;
+    Modal.confirm({
+      title: 'Clear this chat?',
+      content: 'This removes the current message history from your view only. Other participants keep their messages.',
+      okText: 'Clear chat',
+      okButtonProps: { danger: true },
+      cancelText: 'Cancel',
+      onOk: async () => {
+        try {
+          await api.post(`/chat/rooms/${roomId}/clear/`);
+          if (selectedRoomIdRef.current === roomId) {
+            setMessages([]);
+            lastMessageIdRef.current = null;
+            messagesPageRef.current = 1;
+            setHasMoreMessages(false);
+          }
+          setShowChatActions(false);
+          await fetchRooms();
+          toast.success('Chat history cleared for you');
+        } catch (error) {
+          toast.error(error.response?.data?.error || 'Could not clear this chat.');
+          throw error;
+        }
+      },
+    });
+  }, [fetchRooms, selectedRoom]);
+
+  const deleteChat = useCallback(() => {
+    if (!selectedRoom) return;
+    const roomId = selectedRoom.id;
+    Modal.confirm({
+      title: 'Delete this chat?',
+      content: 'This removes the chat and its history for you only. The other participant keeps their history; a new message can bring the chat back.',
+      okText: 'Delete chat',
+      okButtonProps: { danger: true },
+      cancelText: 'Cancel',
+      onOk: async () => {
+        try {
+          await api.delete(`/chat/rooms/${roomId}/`);
+          setRooms((current) => current.filter((room) => room.id !== roomId));
+          if (selectedRoomIdRef.current === roomId) {
+            setSelectedRoom(null);
+            setMessages([]);
+            lastMessageIdRef.current = null;
+            messagesPageRef.current = 1;
+            setHasMoreMessages(false);
+          }
+          setShowChatActions(false);
+          toast.success('Chat removed from your list');
+        } catch (error) {
+          toast.error(error.response?.data?.error || 'Could not delete this chat.');
+          throw error;
+        }
+      },
+    });
+  }, [selectedRoom]);
 
   const sendMessage = useCallback(async (overrideText) => {
     const text = (overrideText ?? messageInput).trim();
@@ -320,10 +488,12 @@ const ChatWidget = () => {
   );
 
   const createPrivateRoom = useCallback(async (userId) => {
+    if (startingUserId !== null) return;
     if (!isAuthenticated || !user) {
       toast.error('Please login to start a chat');
       return;
     }
+    setStartingUserId(userId);
     try {
       const res = await api.post('/chat/private-room/', { user_id: userId });
       const room = res.data;
@@ -331,15 +501,24 @@ const ChatWidget = () => {
         const list = Array.isArray(prev) ? prev : [];
         return list.some((r) => r.id === room.id) ? list : [room, ...list];
       });
+      setMessages([]);
+      lastMessageIdRef.current = null;
+      messagesPageRef.current = 1;
+      setHasMoreMessages(false);
+      selectedRoomIdRef.current = room.id;
       setSelectedRoom(room);
-      await fetchMessages(room.id);
       setShowUserList(false);
       setSearchTerm('');
+      setShowChatActions(false);
+      void fetchMessages(room.id);
       toast.success('Chat opened');
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to start chat');
+      console.error('Failed to start private chat:', err);
+      toast.error(apiErrorMessage(err, 'Could not start this chat.'));
+    } finally {
+      setStartingUserId(null);
     }
-  }, [isAuthenticated, user, fetchMessages]);
+  }, [isAuthenticated, user, fetchMessages, startingUserId]);
 
   const uploadAttachment = useCallback(async (file) => {
     if (!file || !selectedRoom) return;
@@ -361,56 +540,96 @@ const ChatWidget = () => {
     }
   }, [selectedRoom, scrollToBottom]);
 
-  // =========================================================
-  //  Polling loop
-  // =========================================================
+  // Keep unread counts fresh while closed; pause network polling in hidden tabs.
   useEffect(() => {
-    if (!isOpen || !isAuthenticated || !user) return;
-
-    fetchRooms();
-    fetchStatuses();
-    fetchUsers();
-
-    const tick = () => {
-      const rid = selectedRoomIdRef.current;
-      if (rid) fetchMessages(rid, { silent: true });
-      fetchRooms();
-      fetchStatuses();
+    if (!isAuthenticated || !user) return undefined;
+    let active = true;
+    let inFlight = false;
+    const tick = async () => {
+      if (!active || inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
+      try {
+        const tasks = [fetchRooms()];
+        const roomId = selectedRoomIdRef.current;
+        if (isOpen && roomId) tasks.push(fetchMessages(roomId, { silent: true }));
+        await Promise.all(tasks);
+      } finally {
+        inFlight = false;
+      }
     };
-
-    pollingRef.current = setInterval(tick, 3000);
-
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void tick();
+    };
+    void tick();
+    pollingRef.current = setInterval(tick, isOpen ? 5000 : 10000);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
+      active = false;
       if (pollingRef.current) clearInterval(pollingRef.current);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
-  }, [isOpen, isAuthenticated, user]);
+  }, [isOpen, isAuthenticated, user, fetchRooms, fetchMessages]);
 
-  // typing indicator (fake — turn off after 3s)
   useEffect(() => {
-    if (!selectedRoom) return;
-    const t = setInterval(() => {
-      setTypingUsers((prev) => {
-        const next = { ...prev };
-        const roomTyping = next[selectedRoom.id];
-        if (roomTyping) {
-          Object.keys(roomTyping).forEach((uid) => {
-            if (Date.now() - roomTyping[uid].ts > 4000) delete roomTyping[uid];
-          });
-          if (Object.keys(roomTyping).length === 0) delete next[selectedRoom.id];
-        }
-        return next;
-      });
-    }, 1500);
-    return () => clearInterval(t);
-  }, [selectedRoom]);
+    if (!isOpen || !isAuthenticated) return undefined;
+    const refreshStatuses = () => {
+      if (document.visibilityState !== 'hidden') fetchStatuses();
+    };
+    refreshStatuses();
+    const intervalId = setInterval(refreshStatuses, 15000);
+    return () => clearInterval(intervalId);
+  }, [isOpen, isAuthenticated, fetchStatuses]);
+
+  useEffect(() => {
+    if (!isAuthenticated || myStatus !== 'ONLINE') return undefined;
+
+    const heartbeat = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        await api.post('/chat/status/', { status: 'ONLINE' });
+      } catch (error) {
+        console.error('Could not refresh chat presence:', error);
+      }
+    };
+
+    heartbeat();
+    const intervalId = setInterval(heartbeat, 20000);
+    document.addEventListener('visibilitychange', heartbeat);
+    window.addEventListener('focus', heartbeat);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', heartbeat);
+      window.removeEventListener('focus', heartbeat);
+    };
+  }, [isAuthenticated, myStatus]);
+
+  useEffect(() => {
+    if (!isOpen || !isFullScreen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsFullScreen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isFullScreen]);
 
   // track scroll position for "scroll to bottom" button
-  const onMessagesScroll = () => {
+  const onMessagesScroll = useCallback(() => {
     const el = messagesScrollRef.current;
     if (!el) return;
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
     setShowScrollDown(dist > 250);
-  };
+    if (el.scrollTop < 50 && selectedRoomIdRef.current) {
+      fetchOlderMessages(selectedRoomIdRef.current);
+    }
+  }, [fetchOlderMessages]);
+
+  useEffect(() => {
+    if (!messageSearch.trim() || !selectedRoom || !hasMoreMessages || loadingOlderMessages) {
+      return undefined;
+    }
+    const timeoutId = setTimeout(() => fetchOlderMessages(selectedRoom.id), 250);
+    return () => clearTimeout(timeoutId);
+  }, [fetchOlderMessages, hasMoreMessages, loadingOlderMessages, messageSearch, selectedRoom]);
 
   // =========================================================
   //  Derived data
@@ -432,22 +651,37 @@ const ChatWidget = () => {
 
   const roomTitle = useCallback((room) => {
     if (!room) return 'Chat';
+    const others = (room.participants_info || []).filter(
+      (participant) => Number(participant.id) !== Number(user?.id),
+    );
+    if (room.room_type === 'PRIVATE' && others[0]?.full_name) {
+      return others[0].full_name;
+    }
     if (room.name) return room.name;
-    const others = (room.participants_info || []).filter((p) => p.id !== user?.id);
     if (others.length) return others.map((p) => p.full_name).join(', ');
     return room.room_type === 'PRIVATE' ? 'Private Chat' : 'Group Chat';
   }, [user]);
 
   const roomAvatar = useCallback((room) => {
-    const others = (room.participants_info || []).filter((p) => p.id !== user?.id);
+    const others = (room.participants_info || []).filter(
+      (participant) => Number(participant.id) !== Number(user?.id),
+    );
     const person = others[0];
     return person?.full_name?.charAt(0)?.toUpperCase() || '#';
+  }, [user]);
+
+  const roomProfilePicture = useCallback((room) => {
+    const person = (room?.participants_info || []).find(
+      (participant) => Number(participant.id) !== Number(user?.id),
+    );
+    return person?.profile_picture || null;
   }, [user]);
 
   const statusFor = useCallback((userId) => {
     const s = statuses[userId];
     return s?.status || 'OFFLINE';
   }, [statuses]);
+  const statusLabelFor = useCallback((userId) => presenceLabel(statuses[userId]), [statuses]);
 
   const statusColor = (s) => ({
     ONLINE: '#22c55e',
@@ -455,6 +689,150 @@ const ChatWidget = () => {
     BUSY: '#dc2626',
     OFFLINE: '#94a3b8',
   }[s] || '#94a3b8');
+
+  const visibleRooms = useMemo(() => {
+    const query = conversationSearch.trim().toLowerCase();
+    if (!query) return rooms;
+    return rooms.filter((room) => {
+      const lastMessage = room.last_message?.content || '';
+      return roomTitle(room).toLowerCase().includes(query)
+        || lastMessage.toLowerCase().includes(query);
+    });
+  }, [rooms, conversationSearch, roomTitle]);
+
+  const selectedPeer = selectedRoom?.participants_info?.find(
+    (participant) => Number(participant.id) !== Number(user?.id),
+  );
+  const peerStatus = selectedPeer ? statusFor(selectedPeer.id) : null;
+  const typingNames = selectedRoom
+    ? (selectedRoom.participants_info || [])
+      .filter((participant) => {
+        const status = statuses[participant.id];
+        return Number(participant.id) !== Number(user?.id)
+          && status?.is_typing
+          && Number(status.typing_room) === Number(selectedRoom.id);
+      })
+      .map((participant) => participant.full_name)
+    : [];
+
+  const startNewChat = () => {
+    setSearchTerm('');
+    setShowUserList(true);
+    if (!initialUsersLoaded) fetchUsers();
+  };
+
+  const renderRoomList = () => {
+    if (loadingRooms && rooms.length === 0) {
+      return <div className="chat-list-status"><Loader size={22} className="chat-spinner" />Loading chats…</div>;
+    }
+    if (!visibleRooms.length) {
+      return (
+        <div className="chat-list-status">
+          <MessageSquare size={34} />
+          <strong>{conversationSearch ? 'No matching conversations' : 'No conversations yet'}</strong>
+          <span>{conversationSearch ? 'Try another name or message.' : 'Start a new chat to connect.'}</span>
+        </div>
+      );
+    }
+
+    return visibleRooms.map((room) => {
+      const last = room.last_message;
+      const unread = room.unread_count || 0;
+      const preview = last
+        ? `${Number(last.sender) === Number(user.id) ? 'You: ' : ''}${last.content || 'Attachment'}`
+        : 'Start a conversation';
+
+      return (
+        <button
+          type="button"
+          key={room.id}
+          className={`chat-room-item ${selectedRoom?.id === room.id ? 'chat-room-item-active' : ''}`}
+          onClick={() => {
+            selectedRoomIdRef.current = room.id;
+            lastMessageIdRef.current = null;
+            messagesPageRef.current = 1;
+            setSelectedRoom(room);
+            setMessages([]);
+            setHasMoreMessages(false);
+            setShowChatActions(false);
+            setShowUserList(false);
+            setMessageSearch('');
+            setShowMessageSearch(false);
+            fetchMessages(room.id);
+          }}
+        >
+          <span className="chat-room-avatar-wrap">
+            <Avatar text={roomAvatar(room)} image={roomProfilePicture(room)} />
+            {room.room_type === 'PRIVATE' && (
+              <span className="chat-status-dot" style={{ background: statusColor(statusFor(
+                room.participants_info?.find((person) => Number(person.id) !== Number(user.id))?.id,
+              )) }} />
+            )}
+          </span>
+          <span className="chat-room-copy">
+            <span className="chat-room-heading">
+              <strong>{roomTitle(room)}</strong>
+              <time>{formatRelative(last?.created_at || room.updated_at)}</time>
+            </span>
+            {room.room_type === 'PRIVATE' && (
+              <span className="chat-room-presence">
+                {statusLabelFor(room.participants_info?.find(
+                  (person) => Number(person.id) !== Number(user.id),
+                )?.id)}
+              </span>
+            )}
+            <span className="chat-room-preview">
+              <span>{preview}</span>
+              {unread > 0 && <span className="chat-unread-badge">{unread > 99 ? '99+' : unread}</span>}
+            </span>
+          </span>
+        </button>
+      );
+    });
+  };
+
+  const renderConversationSidebar = () => (
+    <aside className="chat-sidebar">
+      <div className="chat-sidebar-heading">
+        <div>
+          <h2>Messages</h2>
+          <span>{rooms.length} conversation{rooms.length === 1 ? '' : 's'}</span>
+        </div>
+        <button type="button" className="chat-new-button" onClick={startNewChat} title="Start a new chat">
+          <Plus size={17} />
+          <span>New chat</span>
+        </button>
+      </div>
+      <div className="chat-presence-row">
+        <span className={`chat-presence-dot ${myStatus === 'ONLINE' ? 'chat-presence-dot-online' : ''}`} />
+        <span className="chat-presence-label">{myStatus === 'ONLINE' ? 'You are online' : 'You are offline'}</span>
+        <button
+          type="button"
+          className="chat-presence-toggle"
+          onClick={() => updateMyStatus(myStatus === 'ONLINE' ? 'OFFLINE' : 'ONLINE')}
+          disabled={updatingMyStatus}
+          aria-label={`Set yourself ${myStatus === 'ONLINE' ? 'offline' : 'online'}`}
+        >
+          {updatingMyStatus ? 'Updating…' : myStatus === 'ONLINE' ? 'Go offline' : 'Go online'}
+        </button>
+      </div>
+      <label className="chat-room-search">
+        <Search size={16} />
+        <input
+          value={conversationSearch}
+          onChange={(event) => setConversationSearch(event.target.value)}
+          placeholder="Search conversations"
+          aria-label="Search conversations"
+        />
+        {conversationSearch && (
+          <button type="button" onClick={() => setConversationSearch('')} aria-label="Clear search">
+            <X size={15} />
+          </button>
+        )}
+      </label>
+      <div className="chat-room-list">{renderRoomList()}</div>
+    </aside>
+  );
 
   // =========================================================
   //  Render
@@ -466,18 +844,6 @@ const ChatWidget = () => {
     return (
       <>
         <style>{`
-          @keyframes float3D {
-            0% { transform: translateY(0px) translateX(0px) rotate(0deg) scale(1); }
-            25% { transform: translateY(-6px) translateX(-4px) rotate(-3deg) scale(1.02); }
-            50% { transform: translateY(0px) translateX(0px) rotate(0deg) scale(1); }
-            75% { transform: translateY(6px) translateX(4px) rotate(3deg) scale(1.02); }
-            100% { transform: translateY(0px) translateX(0px) rotate(0deg) scale(1); }
-          }
-          @keyframes pulseGlow {
-            0% { box-shadow: 0 0 15px rgba(37, 99, 235, 0.5); }
-            50% { box-shadow: 0 0 35px rgba(124, 58, 237, 0.8), 0 0 15px rgba(37, 99, 235, 0.6); }
-            100% { box-shadow: 0 0 15px rgba(37, 99, 235, 0.5); }
-          }
           .chat-float-btn {
             position: fixed;
             bottom: 16px;
@@ -493,20 +859,26 @@ const ChatWidget = () => {
             display: flex;
             align-items: center;
             justify-content: center;
-            /* ✅ Added 3D floating and glowing animations */
-            animation: float3D 4s ease-in-out infinite, pulseGlow 2.5s ease-in-out infinite;
-            transition: transform 0.3s ease, filter 0.3s ease;
+            box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28);
+            transition: transform 0.18s ease, filter 0.18s ease;
           }
           .chat-float-btn:hover {
             filter: brightness(1.15);
-            animation-play-state: paused;
-            transform: scale(1.1);
+            transform: translateY(-2px);
+          }
+          .chat-float-btn:focus-visible {
+            outline: 3px solid #93c5fd;
+            outline-offset: 3px;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .chat-float-btn { transition: none; }
           }
         `}</style>
         <button
-          onClick={() => setIsOpen(true)}
+          onClick={() => { setIsOpen(true); setIsFullScreen(false); }}
           className="chat-float-btn"
-          title="Open chat"
+          title={unreadCount > 0 ? `Open chat (${unreadCount} unread)` : 'Open chat'}
+          aria-label={unreadCount > 0 ? `Open messages, ${unreadCount} unread` : 'Open messages'}
         >
           <MessageSquare size={23} />
           {unreadCount > 0 && (
@@ -517,8 +889,8 @@ const ChatWidget = () => {
               minWidth: 20, height: 20, padding: '0 5px',
               borderRadius: 10, display: 'flex',
               alignItems: 'center', justifyContent: 'center',
-              boxShadow: '0 2px 5px rgba(0,0,0,0.2)'
-            }}>
+              boxShadow: '0 2px 5px rgba(0,0,0,0.2)',
+            }} aria-live="polite">
               {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           )}
@@ -529,57 +901,115 @@ const ChatWidget = () => {
 
   // ------- open panel -------
   return (
-    <div style={{
-      position: 'fixed', bottom: 16, right: 16,
-      width: 360, maxWidth: 'calc(100vw - 32px)',
-      height: 520, maxHeight: 'calc(100vh - 32px)',
+    <div className={`chat-window ${isFullScreen ? 'chat-window-fullscreen' : ''}`} style={{
+      position: 'fixed',
+      ...(isFullScreen
+        ? {
+          inset: 0,
+          width: '100vw',
+          height: '100dvh',
+          maxWidth: '100vw',
+          maxHeight: '100dvh',
+          borderRadius: 0,
+        }
+        : {
+          bottom: 16,
+          right: 16,
+          width: 'min(760px, calc(100vw - 32px))',
+          height: 'min(560px, calc(100dvh - 32px))',
+        }),
       background: '#fff', borderRadius: 14,
       boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
       border: '1px solid #e2e8f0',
       zIndex: 1000, display: 'flex', flexDirection: 'column',
-      overflow: 'hidden',
+      overflow: 'hidden', boxSizing: 'border-box',
     }}>
 
       {/* ============ HEADER ============ */}
-      <div style={{
-        background: 'linear-gradient(135deg, #2563eb, #7c3aed)',
-        color: '#fff', padding: '10px 12px',
-        display: 'flex', alignItems: 'center', gap: 8,
-        flexShrink: 0,
-      }}>
+      <div className="chat-window-header">
         {selectedRoom && (
           <button
             onClick={() => { setSelectedRoom(null); setMessageSearch(''); setShowMessageSearch(false); }}
-            style={iconBtnStyle('#fff')}
-            title="Back"
+            className="chat-header-back"
+            title="Back to conversations"
+            aria-label="Back to conversations"
           >
             <ChevronLeft size={20} />
           </button>
         )}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {selectedRoom && (
+          <span className="chat-header-avatar">
+            <Avatar text={roomAvatar(selectedRoom)} image={selectedPeer?.profile_picture} size={42} />
+            {selectedRoom.room_type === 'PRIVATE' && (
+              <span className="chat-status-dot" style={{ background: statusColor(peerStatus || 'OFFLINE') }} />
+            )}
+          </span>
+        )}
+        <div className="chat-header-copy">
+          <div className="chat-header-title">
             {selectedRoom ? roomTitle(selectedRoom) : 'Messages'}
           </div>
-          <div style={{ fontSize: 10, opacity: 0.85 }}>
+          <div className="chat-header-subtitle">
             {selectedRoom
-              ? `${selectedRoom.participants?.length || 0} participant(s)`
-              : 'Chat with your contacts'}
+              ? selectedRoom.room_type === 'PRIVATE'
+                ? (peerStatus === 'ONLINE'
+                  ? 'Online'
+                  : peerStatus === 'AWAY' || peerStatus === 'BUSY'
+                    ? peerStatus.charAt(0) + peerStatus.slice(1).toLowerCase()
+                    : statusLabelFor(selectedPeer?.id))
+                : `${selectedRoom.participants?.length || 0} participants`
+              : 'Your conversations and contacts'}
           </div>
         </div>
 
         {selectedRoom && (
           <button
             onClick={() => setShowMessageSearch((v) => !v)}
-            style={iconBtnStyle('#fff')}
+            className="chat-header-action"
             title="Search in conversation"
+            aria-label="Search in conversation"
           >
             <Search size={18} />
           </button>
         )}
+        {selectedRoom && (
+          <div className="chat-actions-wrap">
+            <button
+              type="button"
+              onClick={() => setShowChatActions((shown) => !shown)}
+              className="chat-header-action"
+              title="Chat options"
+              aria-label="Chat options"
+              aria-expanded={showChatActions}
+            >
+              <MoreVertical size={18} />
+            </button>
+            {showChatActions && (
+              <div className="chat-actions-menu">
+                <button type="button" onClick={clearChatHistory}>
+                  <Trash2 size={15} /> Clear chat history
+                </button>
+                <button type="button" className="chat-delete-action" onClick={deleteChat}>
+                  <X size={15} /> Delete chat
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <button
-          onClick={() => setIsOpen(false)}
-          style={iconBtnStyle('#fff')}
+          onClick={() => setIsFullScreen((fullScreen) => !fullScreen)}
+          className="chat-header-action"
+          title={isFullScreen ? 'Exit full screen (Esc)' : 'Full screen'}
+          aria-label={isFullScreen ? 'Exit full screen (Escape)' : 'Enter full screen'}
+          aria-pressed={isFullScreen}
+        >
+          {isFullScreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+        </button>
+        <button
+          onClick={() => { setIsOpen(false); setIsFullScreen(false); }}
+          className="chat-header-action"
           title="Close"
+          aria-label="Close chat"
         >
           <X size={20} />
         </button>
@@ -598,167 +1028,90 @@ const ChatWidget = () => {
         </div>
       )}
 
-      {/* ============ USER PICKER ============ */}
-      {showUserList && !selectedRoom && (
-        <div style={{ padding: 12, borderBottom: '1px solid #e2e8f0', background: '#f8fafc', flexShrink: 0 }}>
-          <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-            <div style={{ flex: 1, position: 'relative' }}>
-              <Search size={14} style={{ position: 'absolute', left: 10, top: 10, color: '#94a3b8' }} />
-              <input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search contacts..."
-                style={{ width: '100%', padding: '8px 10px 8px 30px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, outline: 'none', boxSizing: 'border-box' }}
-              />
-            </div>
-            <button
-              onClick={fetchUsers}
-              style={{ padding: '0 10px', borderRadius: 8, border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer' }}
-              title="Refresh users"
-            >
-              <RefreshCw size={14} />
-            </button>
-          </div>
-
-          <div style={{ maxHeight: 220, overflowY: 'auto' }}>
-            {isLoadingUsers ? (
-              <div style={{ textAlign: 'center', padding: 20, color: '#94a3b8' }}>
-                <Loader size={20} style={{ animation: 'spin 1s linear infinite' }} />
-              </div>
-            ) : filteredUsers.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 20, color: '#94a3b8', fontSize: 13 }}>
-                <UserPlus size={24} style={{ marginBottom: 6, opacity: 0.4 }} />
-                <div>No contacts found</div>
-              </div>
-            ) : (
-              filteredUsers.map((u) => {
-                const uid = u.user || u.id;
-                const name = u.full_name || u.user?.full_name || 'Unknown';
-                const email = u.email || u.user?.email || '';
-                const status = statusFor(uid);
-                return (
-                  <div
-                    key={uid}
-                    onClick={() => createPrivateRoom(uid)}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 10,
-                      padding: '8px 10px', borderRadius: 8, cursor: 'pointer',
-                      marginBottom: 4, background: '#fff',
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = '#eff6ff'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
-                  >
-                    <div style={{ position: 'relative' }}>
-                      <Avatar text={name.charAt(0)} />
-                      <span style={{
-                        position: 'absolute', bottom: 0, right: 0,
-                        width: 10, height: 10, borderRadius: '50%',
-                        background: statusColor(status), border: '2px solid #fff',
-                      }} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {name}
-                      </div>
-                      <div style={{ fontSize: 11, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {email}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+      <Modal
+        open={showUserList}
+        onCancel={() => setShowUserList(false)}
+        title="Start a new chat"
+        footer={null}
+        width={480}
+        destroyOnHidden
+      >
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <label style={{
+            display: 'flex', flex: 1, alignItems: 'center', gap: 8,
+            padding: '9px 11px', border: '1px solid #e2e8f0',
+            borderRadius: 10, color: '#64748b',
+          }}>
+            <Search size={16} />
+            <input
+              autoFocus
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search by name or email"
+              aria-label="Search users"
+              style={{ width: '100%', minWidth: 0, border: 0, outline: 0 }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              fetchUsers({ force: true });
+              fetchStatuses();
+            }}
+            className="chat-contact-refresh"
+            title="Refresh users"
+            aria-label="Refresh users"
+          >
+            <RefreshCw size={16} />
+          </button>
         </div>
-      )}
+        <div className="chat-contact-list">
+          {isLoadingUsers ? (
+            <div className="chat-contact-empty"><Loader size={20} className="chat-spinner" /> Loading people…</div>
+          ) : filteredUsers.length === 0 ? (
+            <div className="chat-contact-empty">
+              <UserPlus size={24} />
+              <span>{searchTerm ? 'No people match your search.' : 'No users are available to chat with.'}</span>
+            </div>
+          ) : filteredUsers.map((contact) => {
+            const contactId = contactIdOf(contact);
+            const name = contact.full_name || contact.user?.full_name || 'Unknown user';
+            const email = contact.email || contact.user?.email || '';
+            const presence = statusFor(contactId);
+            return (
+              <button
+                type="button"
+                key={contactId}
+                className="chat-contact-item"
+                onClick={() => createPrivateRoom(contactId)}
+                disabled={startingUserId !== null}
+                aria-label={`Start chat with ${name}`}
+              >
+                <span className="chat-contact-avatar">
+                  <Avatar text={name.charAt(0)} image={contact.profile_picture} />
+                  <span className="chat-contact-dot" style={{ background: statusColor(presence) }} />
+                </span>
+                <span className="chat-contact-copy">
+                  <strong>{name}</strong>
+                  <span className="chat-contact-status">{statusLabelFor(contactId)}</span>
+                  {email && <span className="chat-contact-email">{email}</span>}
+                </span>
+                <span className="chat-contact-open-icon" aria-hidden="true">
+                  {String(startingUserId) === String(contactId)
+                    ? <Loader size={16} className="chat-spinner" />
+                    : <ArrowRight size={16} />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Modal>
 
       {/* ============ BODY ============ */}
-      {!selectedRoom ? (
-        // ---------- ROOM LIST ----------
-        <>
-          <div style={{ padding: '8px 12px', flexShrink: 0 }}>
-            <button
-              onClick={() => { setShowUserList((v) => !v); if (!initialUsersLoaded) fetchUsers(); }}
-              style={{
-                width: '100%', padding: '9px 12px',
-                background: showUserList ? '#e2e8f0' : '#eff6ff',
-                color: showUserList ? '#334155' : '#2563eb',
-                border: 'none', borderRadius: 8, cursor: 'pointer',
-                fontSize: 13, fontWeight: 600,
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-              }}
-            >
-              <Plus size={16} />
-              {showUserList ? 'Cancel' : 'New chat'}
-            </button>
-          </div>
-
-          <div style={{ flex: 1, overflowY: 'auto', padding: '0 8px 8px' }}>
-            {loadingRooms && rooms.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 40, color: '#94a3b8' }}>
-                <Loader size={24} style={{ animation: 'spin 1s linear infinite' }} />
-              </div>
-            ) : rooms.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '50px 20px', color: '#94a3b8' }}>
-                <MessageSquare size={44} style={{ opacity: 0.3, marginBottom: 8 }} />
-                <div style={{ fontWeight: 600, color: '#64748b' }}>No conversations yet</div>
-                <div style={{ fontSize: 13, marginTop: 4 }}>Click "New chat" to start</div>
-              </div>
-            ) : (
-              rooms.map((room) => {
-                const last = room.last_message;
-                const unread = room.unread_count || 0;
-                return (
-                  <div
-                    key={room.id}
-                    onClick={() => { setSelectedRoom(room); fetchMessages(room.id); }}
-                    style={{
-                      display: 'flex', gap: 10, padding: 10,
-                      borderRadius: 10, cursor: 'pointer', marginBottom: 2,
-                      background: '#fff', alignItems: 'center',
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
-                  >
-                    <Avatar text={roomAvatar(room)} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {roomTitle(room)}
-                        </div>
-                        {last && (
-                          <div style={{ fontSize: 10, color: '#94a3b8', flexShrink: 0, marginLeft: 8 }}>
-                            {formatRelative(last.created_at || room.updated_at)}
-                          </div>
-                        )}
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
-                        <div style={{ fontSize: 12, color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                          {last
-                            ? `${last.sender === user.id ? 'You: ' : `${last.sender_name}: `}${last.content}`
-                            : 'No messages yet'}
-                        </div>
-                        {unread > 0 && (
-                          <span style={{
-                            background: '#2563eb', color: '#fff',
-                            fontSize: 10, fontWeight: 700,
-                            minWidth: 18, height: 18, padding: '0 5px',
-                            borderRadius: 9, display: 'flex',
-                            alignItems: 'center', justifyContent: 'center',
-                            marginLeft: 8,
-                          }}>{unread}</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </>
-      ) : (
-        // ---------- MESSAGE THREAD ----------
-        <>
+      <div className={`chat-workspace ${selectedRoom ? 'chat-workspace-selected' : ''}`}>
+        {renderConversationSidebar()}
+        {selectedRoom ? (
+          <div className="chat-thread">
           <div
             ref={messagesScrollRef}
             onScroll={onMessagesScroll}
@@ -768,6 +1121,11 @@ const ChatWidget = () => {
               display: 'flex', flexDirection: 'column',
             }}
           >
+            {loadingOlderMessages && (
+              <div style={{ textAlign: 'center', padding: '8px 0', color: '#64748b', fontSize: 12 }}>
+                Loading earlier messages…
+              </div>
+            )}
             {loadingMessages ? (
               <div style={{ textAlign: 'center', padding: 40, color: '#94a3b8' }}>
                 <Loader size={22} style={{ animation: 'spin 1s linear infinite' }} />
@@ -836,6 +1194,8 @@ const ChatWidget = () => {
                                 <img
                                   src={msg.file}
                                   alt="attachment"
+                                  loading="lazy"
+                                  decoding="async"
                                   style={{ maxWidth: '100%', borderRadius: 8, marginBottom: 4 }}
                                 />
                               )}
@@ -900,9 +1260,9 @@ const ChatWidget = () => {
           </div>
 
           {/* typing indicator */}
-          {typingUsers[selectedRoom.id] && Object.keys(typingUsers[selectedRoom.id]).length > 0 && (
+          {typingNames.length > 0 && (
             <div style={{ padding: '4px 16px', background: '#f8fafc', fontSize: 11, color: '#64748b', fontStyle: 'italic' }}>
-              {Object.values(typingUsers[selectedRoom.id]).map((t) => t.name).join(', ')} typing…
+              {typingNames.join(', ')} {typingNames.length === 1 ? 'is' : 'are'} typing…
             </div>
           )}
 
@@ -951,6 +1311,8 @@ const ChatWidget = () => {
               onChange={(e) => {
                 setMessageInput(e.target.value);
                 sendTyping(true);
+                clearTimeout(typingTimeoutRef.current);
+                typingTimeoutRef.current = setTimeout(() => sendTyping(false), 1200);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
@@ -983,11 +1345,201 @@ const ChatWidget = () => {
               <Send size={16} />
             </button>
           </div>
-        </>
-      )}
+          </div>
+        ) : (
+          <div className="chat-empty-state">
+            <div className="chat-empty-icon"><MessageSquare size={28} /></div>
+            <h2>Your messages</h2>
+            <p>Select a conversation to continue or start a new chat.</p>
+            <button type="button" className="chat-empty-action" onClick={startNewChat}>
+              <Plus size={16} /> New chat
+            </button>
+          </div>
+        )}
+      </div>
 
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
+        .chat-window-header {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          min-height: 74px;
+          padding: 12px 18px;
+          color: #fff;
+          background: linear-gradient(115deg, #172554, #1d4ed8 58%, #6d28d9);
+          flex-shrink: 0;
+        }
+        .chat-header-back, .chat-header-action {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 36px;
+          height: 36px;
+          border: 1px solid rgba(255,255,255,.2);
+          border-radius: 11px;
+          background: rgba(255,255,255,.12);
+          color: #fff;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .chat-header-copy { min-width: 0; flex: 1; }
+        .chat-header-title { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-header-subtitle { margin-top: 3px; color: rgba(255,255,255,.75); font-size: 12px; }
+        .chat-header-avatar, .chat-room-avatar-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+        .chat-actions-wrap { position: relative; flex-shrink: 0; }
+        .chat-actions-menu {
+          position: absolute;
+          z-index: 20;
+          top: calc(100% + 8px);
+          right: 0;
+          width: 190px;
+          padding: 5px;
+          border: 1px solid #e2e8f0;
+          border-radius: 11px;
+          background: #fff;
+          box-shadow: 0 12px 28px rgba(15, 23, 42, .18);
+        }
+        .chat-actions-menu button {
+          display: flex;
+          width: 100%;
+          align-items: center;
+          gap: 9px;
+          padding: 9px 10px;
+          border: 0;
+          border-radius: 7px;
+          color: #334155;
+          background: transparent;
+          text-align: left;
+          font-size: 12px;
+          cursor: pointer;
+        }
+        .chat-actions-menu button:hover { background: #f1f5f9; }
+        .chat-actions-menu .chat-delete-action { color: #dc2626; }
+        .chat-status-dot {
+          position: absolute;
+          right: 0;
+          bottom: 1px;
+          width: 11px;
+          height: 11px;
+          border: 2px solid #fff;
+          border-radius: 50%;
+        }
+        .chat-workspace { display: flex; flex: 1; min-height: 0; background: #fff; }
+        .chat-sidebar {
+          display: flex;
+          flex: 0 0 320px;
+          flex-direction: column;
+          min-height: 0;
+          border-right: 1px solid #e8edf5;
+          background: #fbfcff;
+        }
+        .chat-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 14px 12px; }
+        .chat-sidebar-heading h2 { margin: 0; color: #172554; font-size: 17px; }
+        .chat-sidebar-heading span { color: #718096; font-size: 11px; }
+        .chat-presence-row { display: flex; align-items: center; gap: 7px; padding: 0 14px 12px; }
+        .chat-presence-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: #94a3b8; }
+        .chat-presence-dot-online { background: #22c55e; box-shadow: 0 0 0 3px #dcfce7; }
+        .chat-presence-label { flex: 1; color: #64748b; font-size: 11px; }
+        .chat-presence-toggle { padding: 4px 8px; border: 1px solid #dbeafe; border-radius: 7px; color: #2563eb; background: #eff6ff; font-size: 10px; font-weight: 700; cursor: pointer; }
+        .chat-presence-toggle:disabled { opacity: .6; cursor: wait; }
+        .chat-new-button, .chat-empty-action {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          padding: 8px 10px;
+          border: 0;
+          border-radius: 9px;
+          color: #fff;
+          background: #2563eb;
+          font-size: 12px;
+          font-weight: 650;
+          cursor: pointer;
+        }
+        .chat-room-search { display: flex; align-items: center; gap: 8px; margin: 0 12px 10px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 10px; color: #64748b; background: #fff; }
+        .chat-room-search input { width: 100%; min-width: 0; border: 0; outline: 0; color: #1e293b; background: transparent; font-size: 12px; }
+        .chat-room-search button { display: flex; border: 0; background: transparent; color: #64748b; cursor: pointer; }
+        .chat-room-list { flex: 1; overflow-y: auto; padding: 0 8px 10px; }
+        .chat-room-item { display: flex; width: 100%; align-items: center; gap: 10px; padding: 10px; border: 0; border-radius: 11px; text-align: left; background: transparent; cursor: pointer; }
+        .chat-room-item:hover, .chat-room-item-active { background: #eef4ff; }
+        .chat-room-copy { min-width: 0; flex: 1; }
+        .chat-room-heading, .chat-room-preview { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .chat-room-heading strong { overflow: hidden; color: #172554; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-room-heading time { flex-shrink: 0; color: #94a3b8; font-size: 10px; }
+        .chat-room-presence, .chat-contact-status { color: #64748b; font-size: 10px; }
+        .chat-room-presence { margin-top: 2px; }
+        .chat-contact-refresh {
+          display: grid;
+          width: 40px;
+          flex-shrink: 0;
+          place-items: center;
+          border: 1px solid #dbeafe;
+          border-radius: 10px;
+          color: #2563eb;
+          background: #eff6ff;
+          cursor: pointer;
+        }
+        .chat-contact-list { max-height: min(55vh, 480px); overflow-y: auto; }
+        .chat-contact-item {
+          display: flex;
+          width: 100%;
+          align-items: center;
+          gap: 11px;
+          padding: 10px;
+          border: 0;
+          border-bottom: 1px solid #f1f5f9;
+          border-radius: 10px;
+          background: #fff;
+          text-align: left;
+          cursor: pointer;
+        }
+        .chat-contact-item:hover:not(:disabled) { background: #f8fafc; }
+        .chat-contact-item:disabled { cursor: wait; opacity: .7; }
+        .chat-contact-avatar { position: relative; flex-shrink: 0; }
+        .chat-contact-dot {
+          position: absolute;
+          right: 0;
+          bottom: 1px;
+          width: 10px;
+          height: 10px;
+          border: 2px solid #fff;
+          border-radius: 50%;
+        }
+        .chat-contact-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+        .chat-contact-copy strong { overflow: hidden; color: #172554; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-contact-email { overflow: hidden; color: #94a3b8; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-contact-open-icon { display: grid; width: 30px; height: 30px; flex-shrink: 0; place-items: center; border-radius: 50%; color: #2563eb; background: #eff6ff; }
+        .chat-contact-empty { display: flex; min-height: 120px; align-items: center; justify-content: center; gap: 8px; color: #94a3b8; font-size: 12px; }
+        .chat-room-preview { margin-top: 4px; color: #64748b; font-size: 11px; }
+        .chat-room-preview > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-unread-badge { flex-shrink: 0; padding: 2px 6px; border-radius: 10px; color: #fff; background: #2563eb; font-size: 10px; font-weight: 700; }
+        .chat-list-status { display: flex; min-height: 180px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 18px; color: #94a3b8; text-align: center; font-size: 12px; }
+        .chat-list-status strong { color: #475569; font-size: 13px; }
+        .chat-thread { position: relative; display: flex; min-width: 0; flex: 1; flex-direction: column; }
+        .chat-empty-state { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 28px; color: #64748b; text-align: center; }
+        .chat-empty-icon { display: grid; width: 64px; height: 64px; place-items: center; border-radius: 22px; color: #2563eb; background: #eff6ff; }
+        .chat-empty-state h2 { margin: 16px 0 6px; color: #172554; font-size: 20px; }
+        .chat-empty-state p { margin: 0 0 16px; font-size: 13px; }
+        .chat-spinner { animation: spin 1s linear infinite; }
+        .chat-window-fullscreen {
+          inset: 0 !important;
+          width: 100vw !important;
+          height: 100vh !important;
+          height: 100dvh !important;
+          max-width: none !important;
+          border-radius: 0 !important;
+        }
+        @supports not (height: 100dvh) {
+          .chat-window-fullscreen { height: 100vh !important; }
+        }
+        @media (max-width: 680px) {
+          .chat-window { right: 8px !important; bottom: 8px !important; width: min(440px, calc(100vw - 16px)) !important; height: min(560px, calc(100dvh - 16px)) !important; border-radius: 14px !important; }
+          .chat-window-fullscreen { inset: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; border-radius: 0 !important; }
+          .chat-sidebar { flex-basis: 100%; border-right: 0; }
+          .chat-workspace-selected .chat-sidebar { display: none; }
+          .chat-window-header { min-height: 64px; padding: 10px 12px; }
+        }
       `}</style>
     </div>
   );
@@ -996,14 +1548,16 @@ const ChatWidget = () => {
 // =========================================================
 //  Small sub-components + inline styles
 // =========================================================
-const Avatar = ({ text = '#' }) => (
+const Avatar = ({ text = '#', image, size = 38 }) => (
   <div style={{
-    width: 38, height: 38, borderRadius: '50%',
+    width: size, height: size, borderRadius: '50%',
     background: 'linear-gradient(135deg, #dbeafe, #e9d5ff)',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
-    color: '#6d28d9', fontWeight: 700, fontSize: 14, flexShrink: 0,
+    color: '#6d28d9', fontWeight: 700, fontSize: 14, flexShrink: 0, overflow: 'hidden',
   }}>
-    {text}
+    {image
+      ? <img src={image} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      : text}
   </div>
 );
 

@@ -58,18 +58,12 @@ const MainLayout = () => {
       { name: 'Payments', href: '/payments', icon: CreditCard },
       { name: 'Results', href: '/results', icon: BarChart3 },
       { name: 'Profile', href: '/profile', icon: User },
-      // ✅ ADD THESE NEW NAVIGATION ITEMS
       { name: 'AI Insights', href: '/ai-insights', icon: Sparkles },
       { name: 'Learning Path', href: '/learning-path', icon: Map },
       { name: 'Leaderboard', href: '/leaderboard', icon: Trophy },
       { name: 'Gamification', href: '/gamification', icon: Award },
       { name: 'Certificates', href: '/certificates', icon: FileText },
       { name: 'Predictions', href: '/predictions', icon: TrendingUp },
-
-
-
-
-
     ],
     TEACHER: [
       { name: 'Dashboard', href: '/teacher/dashboard', icon: LayoutDashboard },
@@ -319,47 +313,6 @@ const MainLayout = () => {
           borderTop: `1px solid ${sidebarBorder}`,
           padding: '1rem',
         }}>
-          {/* AI Assistant - Mobile */}
-          <button
-            onClick={() => {
-              navigate('/support');
-              setSidebarOpen(false);
-            }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              width: '100%',
-              padding: '0.5rem 0.75rem',
-              borderRadius: '0.5rem',
-              fontSize: '0.875rem',
-              fontWeight: 500,
-              color: activeColor,
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              transition: 'all 0.2s',
-              marginBottom: '8px',
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.background = activeBg}
-            onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
-          >
-            <Sparkles style={{
-              marginRight: '0.75rem',
-              height: '1.25rem',
-              width: '1.25rem',
-            }} />
-            AI Assistant
-            <span style={{
-              marginLeft: 'auto',
-              fontSize: '10px',
-              background: '#22c55e',
-              color: 'white',
-              padding: '2px 8px',
-              borderRadius: '12px',
-            }}>
-              Live
-            </span>
-          </button>
 
           <button
             onClick={handleLogout}
@@ -444,7 +397,6 @@ const MainLayout = () => {
               alignItems: 'center',
               gap: '0.75rem',
             }}>
-              {/* AI Assistant Badge - Desktop */}
 
 
               {/* Dark Mode Toggle */}
@@ -508,32 +460,39 @@ const MainLayout = () => {
                   onMouseEnter={(e) => e.currentTarget.style.background = hoverBg}
                   onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
                 >
-                  {user?.profile_picture ? (
-                    <img
-                      src={getMediaUrl(user.profile_picture)}
-                      alt="Profile"
-                      style={{
-                        height: '2rem',
-                        width: '2rem',
-                        borderRadius: '9999px',
-                        objectFit: 'cover',
-                      }}
-                    />
-                  ) : (
-                    <div style={{
-                      height: '2rem',
-                      width: '2rem',
-                      borderRadius: '9999px',
-                      background: isDarkMode ? 'rgba(59,130,246,0.2)' : '#eff6ff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#3b82f6',
-                      fontWeight: 500,
-                    }}>
-                      {user?.full_name?.charAt(0) || 'U'}
-                    </div>
-                  )}
+                  <div style={{
+                    height: '2rem',
+                    width: '2rem',
+                    borderRadius: '9999px',
+                    background: isDarkMode ? 'rgba(59,130,246,0.2)' : '#eff6ff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#3b82f6',
+                    fontWeight: 500,
+                    position: 'relative',
+                    overflow: 'hidden',
+                    flexShrink: 0,
+                  }}>
+                    {user?.full_name?.charAt(0) || 'U'}
+                    {user?.profile_picture && (
+                      <img
+                        key={user.profile_picture}
+                        src={getMediaUrl(user.profile_picture)}
+                        alt=""
+                        onError={(event) => {
+                          event.currentTarget.style.display = 'none';
+                        }}
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          height: '100%',
+                          width: '100%',
+                          objectFit: 'cover',
+                        }}
+                      />
+                    )}
+                  </div>
                   <span style={{
                     display: 'none',
                     fontSize: '0.875rem',

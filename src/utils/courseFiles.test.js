@@ -1,7 +1,7 @@
 jest.mock('../api/api', () => ({
   __esModule: true,
   default: { get: jest.fn() },
-  getMediaUrl: (file) => `http://localhost:8000${file}`,
+  getMediaUrl: (file) => file.startsWith('http') ? file : `http://localhost:8000${file}`,
 }));
 
 import api from '../api/api';
@@ -66,5 +66,24 @@ describe('course file names', () => {
     jest.useRealTimers();
     URL.createObjectURL = oldCreateObjectURL;
     URL.revokeObjectURL = oldRevokeObjectURL;
+  });
+
+  it('downloads Cloudinary files directly with the attachment flag', async () => {
+    api.get.mockClear();
+    let clickedHref = '';
+    let clickedFilename = '';
+    const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function handleClick() {
+      clickedHref = this.href;
+      clickedFilename = this.download;
+    });
+    const fileUrl = 'https://res.cloudinary.com/demo/raw/upload/v1/media/assignments/task.pdf';
+
+    await downloadCourseFile(fileUrl, 'Task attachment');
+
+    expect(api.get).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalled();
+    expect(clickedHref).toBe('https://res.cloudinary.com/demo/raw/upload/fl_attachment/v1/media/assignments/task.pdf');
+    expect(clickedFilename).toBe('Task attachment.pdf');
+    click.mockRestore();
   });
 });

@@ -117,6 +117,9 @@ const GamificationProfile = () => {
           transform: translate(-50%, -50%);
           text-align: center;
         }
+        @media (max-width: 700px) {
+          .gamification-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+        }
         @keyframes spin { to { transform: rotate(360deg); } }
       `}</style>
 
@@ -128,7 +131,9 @@ const GamificationProfile = () => {
             <div>
               <h2>{profile.name}</h2>
               <p style={{ margin: '4px 0 0 0', opacity: 0.9 }}>
-                Rank #{profile.rank.rank} of {profile.rank.total_students}
+                {profile.rank.rank
+                  ? `Rank #${profile.rank.rank} of ${profile.rank.total_students}`
+                  : 'Hidden from the public leaderboard'}
               </p>
             </div>
           </div>
@@ -155,7 +160,7 @@ const GamificationProfile = () => {
       </div>
 
       {/* Stats Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
+      <div className="gamification-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
         <div style={{
           background: 'white',
           borderRadius: '12px',
@@ -178,7 +183,7 @@ const GamificationProfile = () => {
         }}>
           <Medal size={32} color="#3b82f6" />
           <div style={{ fontSize: '28px', fontWeight: 'bold', color: '#0f172a', marginTop: '8px' }}>
-            #{profile.rank.rank}
+            {profile.rank.rank ? `#${profile.rank.rank}` : 'Hidden'}
           </div>
           <div style={{ fontSize: '13px', color: '#64748b' }}>Rank</div>
         </div>
@@ -206,7 +211,9 @@ const GamificationProfile = () => {
           <div style={{ fontSize: '28px', fontWeight: 'bold', color: '#0f172a', marginTop: '8px' }}>
             {profile.login_streak.current_streak} 🔥
           </div>
-          <div style={{ fontSize: '13px', color: '#64748b' }}>Login Streak</div>
+          <div style={{ fontSize: '13px', color: '#64748b' }}>
+            Login Streak · Best {profile.login_streak.best_streak} days
+          </div>
         </div>
       </div>
 
@@ -218,7 +225,9 @@ const GamificationProfile = () => {
         marginBottom: '24px',
         boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
       }}>
-        <h3 style={{ margin: '0 0 16px 0', color: '#0f172a' }}>Progress to Level {profile.level.level + 1}</h3>
+        <h3 style={{ margin: '0 0 16px 0', color: '#0f172a' }}>
+          {profile.level.level < 6 ? `Progress to Level ${profile.level.level + 1}` : 'Maximum level reached'}
+        </h3>
         <div style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -227,7 +236,7 @@ const GamificationProfile = () => {
           marginBottom: '8px',
         }}>
           <span>{profile.total_points} points</span>
-          <span>{profile.next_level_points} points needed</span>
+          <span>{profile.level.level < 6 ? `${profile.next_level_points} points needed` : 'You reached the top level'}</span>
         </div>
         <div style={{
           height: '12px',
@@ -261,18 +270,33 @@ const GamificationProfile = () => {
           Badges Earned
         </h3>
         <div className="badge-grid">
-          {profile.badges.map((badge, index) => (
-            <div key={index} className={`badge-item ${badge.earned ? 'earned' : ''}`}>
+          {profile.badges.map((badge) => (
+            <div key={badge.id} className={`badge-item ${badge.earned ? 'earned' : ''}`}>
               <div className="badge-icon">{badge.icon}</div>
               <div style={{ fontWeight: 'bold', fontSize: '14px', color: '#0f172a' }}>
                 {badge.title}
               </div>
               <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                {badge.points_required} points
+                {badge.earned ? 'Earned' : `${badge.points_remaining} points to unlock`}
               </div>
             </div>
           ))}
         </div>
+      </div>
+
+      <div style={{
+        background: '#fffbeb',
+        border: '1px solid #fde68a',
+        borderRadius: '12px',
+        padding: '16px 20px',
+        marginBottom: '24px',
+        color: '#78350f',
+        fontSize: '13px',
+        lineHeight: 1.6,
+      }}>
+        <strong>How points are earned:</strong> course enrollment (+50), course completion (+200),
+        passed exam (+100), excellent exam or assignment (+150/+80), perfect exam (+500),
+        assignment submission (+30), and one daily login (+20). Each activity is counted once.
       </div>
 
       {/* Recent Achievements */}

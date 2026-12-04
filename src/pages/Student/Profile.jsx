@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import {
   User, Mail, Phone, Calendar, MapPin, Camera,
@@ -12,8 +12,10 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/api';
+import { getProfile } from '../../store/slices/authSlice';
 
 const ProfilePage = () => {
+  const dispatch = useDispatch();
   const navigate = useNavigate();
   const { user, isAuthenticated } = useSelector((state) => state.auth);
 
@@ -61,8 +63,7 @@ const ProfilePage = () => {
     try {
       setLoading(true);
 
-      const userRes = await api.get('/auth/profile/');
-      const userData = userRes.data;
+      const userData = await dispatch(getProfile()).unwrap();
 
       if (!isMounted.current) return;
 

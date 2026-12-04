@@ -115,23 +115,15 @@ export const createSEBLaunchUrl = async (examId) => {
 };
 
 export const launchExamInSEB = async (examId) => {
-    const returnTab = window.open(`${window.location.origin}/seb-return`, '_blank');
-    if (!returnTab) {
-        throw new Error('Allow pop-ups for this site so your results can open after the exam.');
-    }
-    returnTab.opener = null;
-
-    try {
-        const { url: sebUrl, launchId } = await createSEBLaunchUrl(examId);
-        const returnUrl = new URL('/seb-return', window.location.origin);
-        returnUrl.searchParams.set('examId', examId);
-        returnUrl.searchParams.set('launchId', launchId);
-        returnTab.location.replace(sebUrl);
-        window.location.replace(returnUrl.href);
-    } catch (error) {
-        returnTab.close();
-        throw error;
-    }
+    const { url: sebUrl } = await createSEBLaunchUrl(examId);
+    const launcher = document.createElement('a');
+    launcher.href = sebUrl;
+    launcher.target = '_self';
+    launcher.style.position = 'fixed';
+    launcher.style.left = '-9999px';
+    document.body.appendChild(launcher);
+    launcher.click();
+    launcher.remove();
 };
 // ============================================================
 // REQUEST INTERCEPTOR - Add token to requests

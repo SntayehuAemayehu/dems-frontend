@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { TiltCard, NumberTicker } from './MotionPrimitives';
 
 const SmartStatCard = ({
-  icon: Icon, label, value, suffix = '', trend, color = '#4f46e5', onClick,
+  icon: Icon, label, value, suffix = '', trend, color = '#4f46e5', onClick, decimals,
 }) => {
   const [hover, setHover] = useState(false);
   const up = (trend || 0) >= 0;
@@ -59,7 +59,7 @@ const SmartStatCard = ({
               fontSize: 30, fontWeight: 800, color: 'var(--dems-text)',
               lineHeight: 1.15, letterSpacing: '-0.5px',
             }}>
-              <NumberTicker value={value} />{suffix}
+              <NumberTicker value={value} decimals={decimals} />{suffix}
             </div>
           </div>
         </div>

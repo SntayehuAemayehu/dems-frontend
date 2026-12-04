@@ -102,26 +102,38 @@ export const TiltCard = ({ children, className = '', intensity = 12, glare = tru
 /* ============================================================
    NumberTicker — animated count up
    ============================================================ */
-export const NumberTicker = ({ value = 0, duration = 1200, className = '', prefix = '', suffix = '' }) => {
+export const NumberTicker = ({ value = 0, duration = 1200, className = '', prefix = '', suffix = '', decimals }) => {
   const [display, setDisplay] = useState(0);
-  const started = useRef(false);
+  const displayRef = useRef(0);
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
+    const parsedValue = Number(value);
+    const to = Number.isFinite(parsedValue) ? parsedValue : 0;
+    const from = displayRef.current;
+    if (from === to) {
+      setDisplay(to);
+      return undefined;
+    }
+
     const start = performance.now();
-    const from = 0;
-    const to = Number(value) || 0;
-    const raf = (t) => {
-      const p = Math.min((t - start) / duration, 1);
+    let frameId;
+    const raf = (time) => {
+      const p = duration <= 0 ? 1 : Math.min((time - start) / duration, 1);
       const eased = 1 - Math.pow(1 - p, 3);
-      setDisplay(from + (to - from) * eased);
-      if (p < 1) requestAnimationFrame(raf);
+      const nextValue = from + (to - from) * eased;
+      displayRef.current = nextValue;
+      setDisplay(nextValue);
+      if (p < 1) frameId = requestAnimationFrame(raf);
     };
-    requestAnimationFrame(raf);
+    frameId = requestAnimationFrame(raf);
+    return () => cancelAnimationFrame(frameId);
   }, [value, duration]);
 
-  const shown = Number.isInteger(value) ? Math.round(display) : display.toFixed(1);
+  const parsedValue = Number(value);
+  const precision = decimals ?? (Number.isInteger(parsedValue) ? 0 : 1);
+  const shown = Number.isInteger(parsedValue) && decimals === undefined
+    ? Math.round(display)
+    : display.toFixed(precision);
   return <span className={className}>{prefix}{shown.toLocaleString()}{suffix}</span>;
 };
 

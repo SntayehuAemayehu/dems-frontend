@@ -15,7 +15,7 @@ import {
 import toast from 'react-hot-toast';
 import { fetchCourses } from '../../store/slices/courseSlice';
 import { fetchExams } from '../../store/slices/examSlice';
-import api from '../../api/api';
+import api, { getMediaUrl } from '../../api/api';
 import '../../styles/dashboard-responsive.css';
 import PaymentStatusBanner from '../../components/PaymentStatusBanner';
 import GradeBadge from '../../components/Grade/GradeBadge';
@@ -268,6 +268,7 @@ const Dashboard = () => {
   // ============ STATE ============
   const [refreshing, setRefreshing] = useState(false);
   const [profile, setProfile] = useState(null);
+  const profilePicture = profile?.user?.profile_picture || user?.profile_picture;
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotificationPanel, setShowNotificationPanel] = useState(false);
@@ -281,7 +282,6 @@ const Dashboard = () => {
   // ✅ ADDED: Course Grades State
   // ============================================================
   const [courseGrades, setCourseGrades] = useState([]);
-  const [gradeSummary, setGradeSummary] = useState(null);
   
   // ============ ACCESS LOCK STATE ============
   const [isLocked, setIsLocked] = useState(false);
@@ -530,6 +530,8 @@ const loadDashboardData = async () => {
   // ============ HELPER FUNCTIONS ============
   const isPaymentVerified = profile?.payment_status === 'VERIFIED';
   const isActivated = profile?.is_enrolled === true;
+  const cgpaValue = Number(profile?.cgpa ?? user?.student_profile?.cgpa);
+  const formattedCgpa = Number.isFinite(cgpaValue) ? cgpaValue.toFixed(2) : '0.00';
 
   const safeCourses = Array.isArray(courses) ? courses : [];
   const safeExams = Array.isArray(exams) ? exams : [];
@@ -544,7 +546,7 @@ const loadDashboardData = async () => {
     { name: 'Enrolled Courses', value: enrolledCourses.length, icon: BookOpen, color: '#3b82f6' },
     { name: 'Upcoming Exams', value: upcomingExams.length, icon: Clock, color: '#f59e0b' },
     { name: 'Completed Exams', value: completedExams.length, icon: CheckCircle, color: '#22c55e' },
-    { name: 'CGPA', value: profile?.cgpa || '0.00', icon: Award, color: '#8b5cf6' },
+    { name: 'CGPA', value: Number.isFinite(cgpaValue) ? cgpaValue : 0, decimals: 2, icon: Award, color: '#8b5cf6' },
   ];
 
   // ✅ FIXED: Only filter for classes that are actually LIVE, not just active courses
@@ -835,16 +837,51 @@ const renderLockBanner = () => {
             boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
           }}>
             <div className="dashboard-header-inner">
-              <div>
-                <h1 style={{ fontSize: '24px', fontWeight: 700, margin: 0, color: '#0f172a' }}>
-                  Welcome back, {user?.full_name || 'Student'}!
-                </h1>
-                <p style={{ fontSize: '14px', color: '#64748b', margin: '4px 0 0 0' }}>
-                  {isActivated ? '✅ Account Activated - Full Access' :
-                   isPaymentVerified ? '📄 Payment Verified - Upload Documents' :
-                   '⏳ Payment Pending - Please Make Payment'}
-                  {profile?.cgpa > 0 && ` • CGPA: ${profile.cgpa}`}
-                </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '50%',
+                  background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'white',
+                  fontWeight: 700,
+                  fontSize: '20px',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}>
+                  {user?.full_name?.charAt(0) || 'S'}
+                  {profilePicture && (
+                    <img
+                      src={getMediaUrl(profilePicture)}
+                      alt="Profile"
+                      onError={(event) => {
+                        event.currentTarget.style.display = 'none';
+                      }}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                      }}
+                    />
+                  )}
+                </div>
+                <div>
+                  <h1 style={{ fontSize: '24px', fontWeight: 700, margin: 0, color: '#0f172a' }}>
+                    Welcome back, {user?.full_name || 'Student'}!
+                  </h1>
+                  <p style={{ fontSize: '14px', color: '#64748b', margin: '4px 0 0 0' }}>
+                    {isActivated ? '✅ Account Activated - Full Access' :
+                     isPaymentVerified ? '📄 Payment Verified - Upload Documents' :
+                     '⏳ Payment Pending - Please Make Payment'}
+                    {profile && ` • CGPA: ${formattedCgpa}`}
+                  </p>
+                </div>
               </div>
 
               <div className="dashboard-header-actions">
@@ -1170,6 +1207,7 @@ const renderLockBanner = () => {
                   label={s.name}
                   value={typeof s.value === 'number' ? s.value : Number(s.value) || 0}
                   color={s.color}
+                  decimals={s.decimals}
                   trend={i === 0 ? 12 : i === 1 ? -4 : i === 2 ? 8 : 0}
                 />
               </StaggerItem>
@@ -1203,7 +1241,7 @@ const renderLockBanner = () => {
               }}>
                 <Award size={20} color="#8b5cf6" />
                 My Course Grades
-                {gradeSummary?.cgpa > 0 && (
+                {profile && (
                   <span style={{
                     fontSize: '12px',
                     background: '#8b5cf6',
@@ -1212,7 +1250,7 @@ const renderLockBanner = () => {
                     borderRadius: '20px',
                     marginLeft: '8px',
                   }}>
-                    CGPA: <NumberTicker value={parseFloat(gradeSummary.cgpa) || 0} />
+                    CGPA: <NumberTicker value={Number.isFinite(cgpaValue) ? cgpaValue : 0} decimals={2} />
                   </span>
                 )}
               </h2>

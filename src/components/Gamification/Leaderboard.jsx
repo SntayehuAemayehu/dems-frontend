@@ -2,34 +2,42 @@
 // COMPLETE FUNCTIONAL - With proper department filtering
 
 import React, { useState, useEffect } from 'react';
-import { Trophy, Medal, Star, TrendingUp, RefreshCw, Crown, Users, Filter, Search } from 'lucide-react';
+import { Trophy, Medal, Star, TrendingUp, RefreshCw, Crown, Users, Filter, Search, Info } from 'lucide-react';
 import api from '../../api/api';
 import toast from 'react-hot-toast';
 
 const Leaderboard = () => {
-  const [leaderboard, setLeaderboard] = useState([]);
   const [filteredLeaderboard, setFilteredLeaderboard] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [filter, setFilter] = useState('all');
+  const [semesterFilter, setSemesterFilter] = useState('all');
   const [departments, setDepartments] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [stats, setStats] = useState({
-    totalStudents: 0,
-    totalPoints: 0,
-    topScore: 0
-  });
-
+  const [leaderboardVisible, setLeaderboardVisible] = useState(true);
+  const [savingPreference, setSavingPreference] = useState(false);
   useEffect(() => {
-    fetchLeaderboard();
     fetchDepartments();
   }, []);
 
-  // Refetch when filter changes
   useEffect(() => {
-    filterLeaderboard();
-  }, [filter, leaderboard, searchTerm]);
+    fetchProfilePreference();
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(fetchLeaderboard, 250);
+    return () => clearTimeout(timer);
+  }, [filter, semesterFilter, searchTerm]);
+
+  const fetchProfilePreference = async () => {
+    try {
+      const response = await api.get('/auth/profile/student/');
+      setLeaderboardVisible(response.data.leaderboard_visible !== false);
+    } catch (error) {
+      console.error('Failed to fetch leaderboard privacy preference:', error);
+    }
+  };
 
   const fetchDepartments = async () => {
     try {
@@ -54,7 +62,13 @@ const Leaderboard = () => {
       setLoadError('');
       
       // Fetch leaderboard data
-      const response = await api.get('/analytics/gamification/leaderboard/');
+      const response = await api.get('/analytics/gamification/leaderboard/', {
+        params: {
+          department: filter === 'all' ? undefined : filter,
+          semester: semesterFilter === 'all' ? undefined : semesterFilter,
+          search: searchTerm.trim() || undefined,
+        },
+      });
       console.log('🏆 Leaderboard data:', response.data);
       
       let data = [];
@@ -64,61 +78,17 @@ const Leaderboard = () => {
         data = response.data.results;
       }
       
-      setLeaderboard(data);
-      filterLeaderboard(data);
-      calculateStats(data);
+      setFilteredLeaderboard(data);
       
     } catch (error) {
       console.error('Failed to fetch leaderboard:', error);
-      setLeaderboard([]);
       setFilteredLeaderboard([]);
-      calculateStats([]);
       setLoadError('Unable to load the leaderboard. Check your connection and try again.');
       toast.error('Failed to load leaderboard');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
-
-  const filterLeaderboard = (data = leaderboard) => {
-    let filtered = [...data];
-    
-    // Filter by department
-    if (filter !== 'all') {
-      filtered = filtered.filter(student => 
-        student.department && 
-        student.department.toLowerCase() === filter.toLowerCase()
-      );
-    }
-    
-    // Filter by search term
-    if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase().trim();
-      filtered = filtered.filter(student =>
-        student.name?.toLowerCase().includes(term) ||
-        student.student_number?.toLowerCase().includes(term) ||
-        student.department?.toLowerCase().includes(term)
-      );
-    }
-    
-    // Sort by points (descending)
-    filtered.sort((a, b) => (b.points || 0) - (a.points || 0));
-    
-    // Reassign ranks
-    filtered.forEach((student, index) => {
-      student.rank = index + 1;
-    });
-    
-    setFilteredLeaderboard(filtered);
-  };
-
-  const calculateStats = (data) => {
-    const totalStudents = data.length;
-    const totalPoints = data.reduce((sum, s) => sum + (s.points || 0), 0);
-    const topScore = data.length > 0 ? Math.max(...data.map(s => s.points || 0)) : 0;
-    
-    setStats({ totalStudents, totalPoints, topScore });
   };
 
   const getRankIcon = (rank) => {
@@ -164,7 +134,24 @@ const Leaderboard = () => {
 
   const clearFilters = () => {
     setFilter('all');
+    setSemesterFilter('all');
     setSearchTerm('');
+  };
+
+  const handleVisibilityChange = async (event) => {
+    const visible = event.target.checked;
+    try {
+      setSavingPreference(true);
+      await api.patch('/auth/profile/student/', { leaderboard_visible: visible });
+      setLeaderboardVisible(visible);
+      toast.success(visible ? 'You are visible on the leaderboard' : 'Your leaderboard profile is hidden');
+      fetchLeaderboard();
+    } catch (error) {
+      console.error('Failed to update leaderboard privacy preference:', error);
+      toast.error('Could not update leaderboard privacy');
+    } finally {
+      setSavingPreference(false);
+    }
   };
 
   if (loading) {
@@ -267,6 +254,11 @@ const Leaderboard = () => {
                     {filter}
                   </span>
                 )}
+                {semesterFilter !== 'all' && (
+                  <span style={{ marginLeft: '8px', background: 'rgba(255,255,255,0.2)', padding: '2px 12px', borderRadius: '12px' }}>
+                    Semester {semesterFilter}
+                  </span>
+                )}
                 {searchTerm && (
                   <span style={{ marginLeft: '8px', background: 'rgba(255,255,255,0.2)', padding: '2px 12px', borderRadius: '12px' }}>
                     🔍 {searchTerm}
@@ -309,6 +301,57 @@ const Leaderboard = () => {
         </div>
       </div>
 
+      <details style={{
+        marginBottom: '24px',
+        border: '1px solid #e2e8f0',
+        borderRadius: '12px',
+        background: 'white',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
+        overflow: 'hidden',
+      }}>
+        <summary style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '9px',
+          padding: '15px 18px',
+          color: '#334155',
+          fontWeight: 600,
+          cursor: 'pointer',
+          listStyle: 'none',
+        }}>
+          <Info size={18} color="#2563eb" />
+          How are leaderboard points calculated?
+        </summary>
+        <div style={{
+          padding: '0 18px 18px',
+          borderTop: '1px solid #e2e8f0',
+          color: '#475569',
+          fontSize: '14px',
+        }}>
+          <ul style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+            gap: '8px 24px',
+            paddingLeft: '20px',
+            margin: '16px 0 12px',
+          }}>
+            <li>Course enrollment: <strong>+50</strong></li>
+            <li>Course completion: <strong>+200</strong></li>
+            <li>Passed exam: <strong>+100</strong></li>
+            <li>Exam score of 80% or higher: <strong>+150 extra</strong></li>
+            <li>Perfect exam score (100%): <strong>+500 extra</strong></li>
+            <li>Assignment submitted: <strong>+30</strong></li>
+            <li>Assignment score of 80% or higher: <strong>+80 extra</strong></li>
+            <li>Daily login: <strong>+20 once per day</strong></li>
+          </ul>
+          <p style={{ margin: 0, lineHeight: 1.6 }}>
+            Rewards can stack: a passed perfect exam earns <strong>+750</strong>, and an assignment
+            submitted with at least 80% earns <strong>+110</strong>. Each activity is counted once;
+            existing eligible course, exam, and assignment records are included.
+          </p>
+        </div>
+      </details>
+
       {/* Stats Cards */}
       <div className="stats-grid" style={{
         display: 'grid',
@@ -332,7 +375,7 @@ const Leaderboard = () => {
             {filteredLeaderboard.length}
           </div>
           <div style={{ fontSize: '13px', color: '#64748b' }}>
-            {filter !== 'all' ? `Students in ${filter}` : 'Total Students'}
+            {filter !== 'all' ? `Top students in ${filter}` : 'Top students shown'}
           </div>
         </div>
         <div style={{
@@ -417,6 +460,26 @@ const Leaderboard = () => {
           ))}
         </select>
 
+        <select
+          value={semesterFilter}
+          aria-label="Filter by semester"
+          onChange={(event) => setSemesterFilter(event.target.value)}
+          style={{
+            padding: '8px 14px',
+            border: '2px solid #e2e8f0',
+            borderRadius: '8px',
+            fontSize: '14px',
+            background: 'white',
+            cursor: 'pointer',
+            minWidth: '150px',
+          }}
+        >
+          <option value="all">All Semesters</option>
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((semester) => (
+            <option key={semester} value={semester}>Semester {semester}</option>
+          ))}
+        </select>
+
         <div style={{ flex: 1, minWidth: '150px', position: 'relative' }}>
           <Search size={18} style={{
             position: 'absolute',
@@ -449,7 +512,7 @@ const Leaderboard = () => {
           />
         </div>
 
-        {(filter !== 'all' || searchTerm) && (
+        {(filter !== 'all' || semesterFilter !== 'all' || searchTerm) && (
           <button
             onClick={clearFilters}
             style={{
@@ -476,6 +539,28 @@ const Leaderboard = () => {
         </div>
       </div>
 
+      <label style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '10px',
+        padding: '12px 16px',
+        marginBottom: '20px',
+        background: 'white',
+        borderRadius: '12px',
+        color: '#475569',
+        fontSize: '14px',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
+      }}>
+        <input
+          type="checkbox"
+          checked={leaderboardVisible}
+          disabled={savingPreference}
+          onChange={handleVisibilityChange}
+        />
+        Show my name and points on the student leaderboard
+        {savingPreference && <span style={{ color: '#94a3b8' }}>Saving...</span>}
+      </label>
+
       {/* Leaderboard List */}
       {filteredLeaderboard.length === 0 ? (
         <div style={{
@@ -490,8 +575,8 @@ const Leaderboard = () => {
             {loadError ? 'Leaderboard unavailable' : 'No students found'}
           </h3>
           <p style={{ color: '#64748b', fontSize: '14px' }}>
-            {loadError || (filter !== 'all'
-              ? `No students in the ${filter} department yet.`
+            {loadError || (filter !== 'all' || semesterFilter !== 'all'
+              ? 'No students match the selected department and semester.'
               : 'No students on the leaderboard yet.')}
           </p>
           {loadError ? (
@@ -512,7 +597,7 @@ const Leaderboard = () => {
             >
               {refreshing ? 'Retrying...' : 'Retry'}
             </button>
-          ) : (filter !== 'all' || searchTerm) && (
+          ) : (filter !== 'all' || semesterFilter !== 'all' || searchTerm) && (
             <button
               onClick={clearFilters}
               style={{
@@ -659,7 +744,7 @@ const Leaderboard = () => {
         gap: '8px',
       }}>
         <span>
-          Showing {filteredLeaderboard.length} of {leaderboard.length} students
+          Showing up to {filteredLeaderboard.length} students. Search to find other students.
           {filter !== 'all' && ` in ${filter}`}
         </span>
         <span>

@@ -13,21 +13,26 @@ const AILearningPath = () => {
   const [learningPath, setLearningPath] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [goal, setGoal] = useState('graduation');
 
   useEffect(() => {
     fetchLearningPath();
   }, []);
 
-  const fetchLearningPath = async () => {
+  const fetchLearningPath = async (selectedGoal = goal) => {
     try {
       setLoading(true);
       setRefreshing(true);
-      // ✅ CALL BACKEND API
-      const response = await api.get('/analytics/adaptive/learning-path/');
+      const response = await api.get('/analytics/adaptive/learning-path/', {
+        params: { goal: selectedGoal },
+      });
       setLearningPath(response.data);
+      setLoadError('');
       console.log('🎯 Learning Path:', response.data);
     } catch (error) {
       console.error('Failed to fetch learning path:', error);
+      setLoadError('Unable to build your learning path. Check your connection and try again.');
       toast.error('Failed to load learning path');
     } finally {
       setLoading(false);
@@ -73,8 +78,11 @@ const AILearningPath = () => {
         boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
       }}>
         <Map size={48} color="#8b5cf6" style={{ margin: '0 auto 12px' }} />
-        <h3 style={{ color: '#0f172a' }}>No Learning Path Available</h3>
-        <p style={{ color: '#64748b' }}>Enroll in courses to get a personalized learning path.</p>
+        <h3 style={{ color: '#0f172a' }}>{loadError ? 'Learning path unavailable' : 'No Learning Path Available'}</h3>
+        <p style={{ color: '#64748b' }}>
+          {loadError || 'Enroll in courses to get a personalized learning path.'}
+        </p>
+        {loadError && <button onClick={() => fetchLearningPath(goal)} style={{ marginTop: '12px' }}>Try again</button>}
       </div>
     );
   }
@@ -124,6 +132,9 @@ const AILearningPath = () => {
           font-weight: bold;
           font-size: 14px;
         }
+        @media (max-width: 640px) {
+          .path-status-grid { grid-template-columns: 1fr !important; }
+        }
         @keyframes spin { to { transform: rotate(360deg); } }
       `}</style>
 
@@ -139,6 +150,22 @@ const AILearningPath = () => {
               </p>
             </div>
           </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>Focus:</span>
+            <select
+              value={goal}
+              onChange={(event) => {
+                const nextGoal = event.target.value;
+                setGoal(nextGoal);
+                fetchLearningPath(nextGoal);
+              }}
+              style={{ padding: '8px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.5)' }}
+            >
+              <option value="graduation">Graduation</option>
+              <option value="improve_cgpa">Improve CGPA</option>
+              <option value="exam_readiness">Exam readiness</option>
+            </select>
+          </label>
           <button
             onClick={fetchLearningPath}
             disabled={refreshing}
@@ -163,7 +190,7 @@ const AILearningPath = () => {
 
       {/* Current Status */}
       <div className="path-section">
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px' }}>
+        <div className="path-status-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px' }}>
           <div style={{ textAlign: 'center' }}>
             <GraduationCap size={24} color="#8b5cf6" style={{ margin: '0 auto 8px' }} />
             <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#0f172a' }}>
@@ -186,6 +213,36 @@ const AILearningPath = () => {
             <div style={{ fontSize: '12px', color: '#64748b' }}>Recommended Courses</div>
           </div>
         </div>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', flexWrap: 'wrap', marginTop: '18px', color: '#64748b', fontSize: '13px' }}>
+          <span>{learningPath.progress?.completed_courses || 0} completed courses</span>
+          <span>{learningPath.progress?.active_courses || 0} active courses</span>
+          <span>{learningPath.progress?.total_credits || 0} credits earned</span>
+        </div>
+      </div>
+
+      {/* Actionable study plan */}
+      <div className="path-section">
+        <h3 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Clock size={20} color="#f59e0b" /> Your Study Plan
+        </h3>
+        {learningPath.study_plan?.length ? learningPath.study_plan.map((item, index) => (
+          <div key={`${item.code}-${index}`} className="course-recommendation">
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+              <div>
+                <strong>{item.day}: {item.code} · {item.course}</strong>
+                <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: '13px' }}>{item.focus}</p>
+                {item.deadline && (
+                  <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: '12px' }}>
+                    Deadline: {new Date(item.deadline).toLocaleString()}
+                  </p>
+                )}
+              </div>
+              <span style={{ color: '#8b5cf6', fontSize: '13px' }}>{item.estimated_time}</span>
+            </div>
+          </div>
+        )) : (
+          <p style={{ color: '#64748b', margin: 0 }}>Enroll in an active course to receive a weekly study plan.</p>
+        )}
       </div>
 
       {/* Recommended Courses */}
@@ -193,7 +250,7 @@ const AILearningPath = () => {
         <h3 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <BookOpen size={20} color="#3b82f6" /> Recommended Courses
         </h3>
-        {learningPath.recommended_courses?.map((course, index) => (
+        {learningPath.recommended_courses?.length ? learningPath.recommended_courses.map((course, index) => (
           <div key={index} className="course-recommendation">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
               <div style={{ flex: 1 }}>
@@ -215,7 +272,14 @@ const AILearningPath = () => {
               </span>
             </div>
           </div>
-        ))}
+        )) : (
+          <p style={{ color: '#64748b', margin: 0 }}>
+            There are no additional approved courses to recommend right now.
+          </p>
+        )}
+        <p style={{ margin: '14px 0 0', color: '#64748b', fontSize: '12px' }}>
+          Recommendations use your current semester, department, and academic record. Confirm prerequisites and registration eligibility with your department.
+        </p>
       </div>
 
       {/* Skill Gaps */}

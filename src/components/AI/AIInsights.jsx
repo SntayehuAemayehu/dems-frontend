@@ -14,6 +14,7 @@ const AIInsights = () => {
   const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     fetchInsights();
@@ -26,9 +27,11 @@ const AIInsights = () => {
       // ✅ CALL BACKEND API
       const response = await api.get('/analytics/ai/student-insights/');
       setInsights(response.data);
+      setLoadError('');
       console.log('📊 AI Insights:', response.data);
     } catch (error) {
       console.error('Failed to fetch insights:', error);
+      setLoadError('Unable to load your learning insights. Check your connection and try again.');
       toast.error('Failed to load AI insights');
     } finally {
       setLoading(false);
@@ -73,8 +76,11 @@ const AIInsights = () => {
         boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
       }}>
         <Sparkles size={48} color="#8b5cf6" style={{ margin: '0 auto 12px' }} />
-        <h3 style={{ color: '#0f172a' }}>AI Insights Coming Soon</h3>
-        <p style={{ color: '#64748b' }}>Complete more courses to get personalized AI recommendations.</p>
+        <h3 style={{ color: '#0f172a' }}>{loadError ? 'Insights unavailable' : 'Not enough learning data yet'}</h3>
+        <p style={{ color: '#64748b' }}>
+          {loadError || 'As you complete courses, assignments, and exams, this page will build a more useful picture of your progress.'}
+        </p>
+        {loadError && <button onClick={fetchInsights} style={{ marginTop: '12px' }}>Try again</button>}
       </div>
     );
   }
@@ -111,6 +117,10 @@ const AIInsights = () => {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
           gap: 12px;
+        }
+        @media (max-width: 640px) {
+          .insight-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+          .insight-patterns { grid-template-columns: 1fr !important; }
         }
         .stat-item {
           text-align: center;
@@ -156,8 +166,10 @@ const AIInsights = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <Brain size={32} />
             <div>
-              <h2 style={{ margin: 0, fontSize: '24px' }}>AI Learning Insights</h2>
-              <p style={{ margin: '4px 0 0 0', opacity: 0.9 }}>Personalized for {insights.student_name}</p>
+              <h2 style={{ margin: 0, fontSize: '24px' }}>Learning Insights</h2>
+              <p style={{ margin: '4px 0 0 0', opacity: 0.9 }}>
+                Data-driven guidance for {insights.student_name}
+              </p>
             </div>
           </div>
           <button
@@ -184,7 +196,7 @@ const AIInsights = () => {
 
       {/* Stats Overview */}
       <div className="ai-card">
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+        <div className="insight-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: '28px', fontWeight: 'bold', color: '#2563eb' }}>{insights.cgpa}</div>
             <div style={{ fontSize: '12px', color: '#64748b' }}>CGPA</div>
@@ -204,13 +216,39 @@ const AIInsights = () => {
         </div>
       </div>
 
+      <div className="ai-card">
+        <div className="ai-card-header">
+          <TrendingUp size={20} color="#3b82f6" />
+          <h3>Exam Performance Trend</h3>
+        </div>
+        {insights.performance_summary?.exam_count ? (
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
+            <span>Average score: <strong>{insights.performance_summary.average_score}%</strong></span>
+            <span>Recent average: <strong>{insights.performance_summary.recent_average}%</strong></span>
+            <span>
+              Trend: <strong>{insights.performance_summary.trend.replace(/_/g, ' ')}</strong>
+              {insights.performance_summary.change_points !== null &&
+                ` (${insights.performance_summary.change_points > 0 ? '+' : ''}${insights.performance_summary.change_points} points)`}
+            </span>
+            <span>{insights.performance_summary.exam_count} graded exams analyzed</span>
+          </div>
+        ) : (
+          <p style={{ color: '#64748b', margin: 0 }}>
+            Submit a graded exam to start seeing your score averages and trends.
+          </p>
+        )}
+        <p style={{ color: '#64748b', fontSize: '12px', margin: '10px 0 0' }}>
+          Suggestions are calculated from your DEMS course and assessment records.
+        </p>
+      </div>
+
       {/* Learning Patterns */}
       <div className="ai-card">
         <div className="ai-card-header">
           <Clock size={20} color="#3b82f6" />
           <h3>Learning Patterns</h3>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+        <div className="insight-patterns" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px' }}>
             <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 4px 0' }}>Best Performance Time</p>
             <p style={{ fontWeight: '600', color: '#0f172a', margin: 0 }}>
@@ -285,7 +323,7 @@ const AIInsights = () => {
         <div className="ai-card">
           <div className="ai-card-header">
             <Target size={20} color="#8b5cf6" />
-            <h3>AI Recommendations</h3>
+            <h3>Recommendations</h3>
           </div>
           {insights.recommendations.map((recommendation, index) => (
             <div key={index} className="recommendation-item">

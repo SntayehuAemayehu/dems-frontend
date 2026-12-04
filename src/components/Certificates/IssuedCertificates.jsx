@@ -11,6 +11,8 @@ import {
   Building2,
   Calendar,
   ShieldCheck,
+  ChevronDown,
+  Download,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/api';
@@ -22,6 +24,7 @@ const IssuedCertificates = () => {
   const [certificates, setCertificates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedCertificateId, setSelectedCertificateId] = useState(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
 
   // ============================================================
   // FETCH CERTIFICATES
@@ -145,46 +148,47 @@ const IssuedCertificates = () => {
     window.print();
   };
 
-  const openCertificatePdf = async (certificate) => {
-    const preview = window.open('', '_blank');
-    try {
-      const { data } = await api.get(
-        `/certificates/${certificate.certification_id}/download/`,
-        { responseType: 'blob' },
-      );
-      const url = window.URL.createObjectURL(data);
-      if (preview) {
-        preview.location.href = url;
-      } else {
-        const link = document.createElement('a');
-        link.href = url;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.click();
-      }
-      window.setTimeout(() => window.URL.revokeObjectURL(url), 60000);
-    } catch (error) {
-      preview?.close();
-      toast.error(error.response?.data?.error || 'Could not open this certificate.');
-    }
-  };
-
   const downloadCertificatePdf = async (certificate) => {
     try {
       const { data } = await api.get(
         `/certificates/${certificate.certification_id}/download/`,
         { responseType: 'blob' },
       );
+      const contentType = data.type || '';
+      if (!contentType.includes('pdf') || data.size === 0) {
+        const errorText = await data.text();
+        let errorMessage = 'The server did not return a valid PDF.';
+        try {
+          const errorData = JSON.parse(errorText);
+          errorMessage = errorData.error || errorData.detail || errorMessage;
+        } catch {
+          if (errorText) errorMessage = errorText;
+        }
+        throw new Error(errorMessage);
+      }
+
       const url = window.URL.createObjectURL(data);
       const link = document.createElement('a');
       link.href = url;
       link.download = `certificate_${certificate.course_code || certificate.certification_id}.pdf`;
+      link.style.display = 'none';
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Could not download this certificate.');
+      let message = error.response?.data?.error || error.message;
+      const responseData = error.response?.data;
+      if (responseData && typeof responseData.text === 'function') {
+        const errorText = await responseData.text();
+        try {
+          const errorData = JSON.parse(errorText);
+          message = errorData.error || errorData.detail || message;
+        } catch {
+          if (errorText) message = errorText;
+        }
+      }
+      toast.error(message || 'Could not download this certificate.');
     }
   };
 
@@ -319,34 +323,55 @@ const IssuedCertificates = () => {
         </div>
       </div>
 
-      <section aria-label="Certificate archive" style={{ marginBottom: 22, padding: 18, border: '1px solid #e2e8f0', borderRadius: 16, background: '#fff' }}>
-        <h2 style={{ margin: '0 0 12px', color: '#0f172a', fontSize: 18 }}>Certificate Archive</h2>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 10 }}>
-          {certificates.map((certificate) => {
-            const selected = certificate.id === student.id;
-            return (
-              <article key={certificate.id} style={{ padding: 13, border: `1px solid ${selected ? '#2563eb' : '#e2e8f0'}`, borderRadius: 12, background: selected ? '#eff6ff' : '#fff' }}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCertificateId(certificate.id)}
-                  style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'transparent', textAlign: 'left', cursor: 'pointer' }}
-                >
-                  <strong style={{ display: 'block', color: '#0f172a' }}>{certificate.course_title || 'Academic certificate'}</strong>
-                  <span style={{ display: 'block', marginTop: 4, color: '#64748b', fontSize: 13 }}>
-                    {certificate.academic_year || 'Academic year'} · Year {certificate.year} · Semester {certificate.semester}
-                  </span>
-                  <span style={{ display: 'block', marginTop: 4, color: '#64748b', fontSize: 12 }}>
-                    Issued {certificate.issued_at ? new Date(certificate.issued_at).toLocaleDateString() : '—'}
-                  </span>
-                </button>
-                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                  <button type="button" onClick={() => openCertificatePdf(certificate)} className="toolbar-button" style={{ padding: '7px 10px' }}>Open PDF</button>
-                  <button type="button" onClick={() => downloadCertificatePdf(certificate)} className="toolbar-button" style={{ padding: '7px 10px' }}>Download</button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+      <section className={`certificate-archive ${archiveOpen ? 'certificate-archive-open' : ''}`} aria-label="Certificate archive">
+        <button
+          type="button"
+          className="certificate-archive-toggle"
+          onClick={() => setArchiveOpen((open) => !open)}
+          aria-expanded={archiveOpen}
+          aria-controls="certificate-archive-list"
+        >
+          <span className="certificate-archive-icon"><Award size={21} /></span>
+          <span className="certificate-archive-heading">
+            <strong>Certificate archive</strong>
+            <span>{certificates.length} certificate{certificates.length === 1 ? '' : 's'} issued to you</span>
+          </span>
+          <span className="certificate-archive-toggle-label">{archiveOpen ? 'Hide archive' : 'View archive'}</span>
+          <ChevronDown size={19} className="certificate-archive-chevron" />
+        </button>
+        {archiveOpen && (
+          <div className="certificate-archive-list" id="certificate-archive-list">
+            {certificates.map((certificate) => {
+              const selected = certificate.id === student.id;
+              return (
+                <article key={certificate.id} className={`certificate-archive-card ${selected ? 'certificate-archive-card-selected' : ''}`}>
+                  <button
+                    type="button"
+                    className="certificate-archive-select"
+                    onClick={() => setSelectedCertificateId(certificate.id)}
+                    aria-current={selected ? 'true' : undefined}
+                  >
+                    <span className="certificate-archive-card-meta">
+                      {certificate.academic_year || 'Academic year'} · Year {certificate.year} · Semester {certificate.semester}
+                    </span>
+                    <span className="certificate-archive-card-date">
+                      Issued {certificate.issued_at ? new Date(certificate.issued_at).toLocaleDateString() : 'Date unavailable'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadCertificatePdf(certificate)}
+                    className="certificate-download-button"
+                    aria-label={`Download certificate for ${certificate.course_title || certificate.course_code || 'course'}`}
+                  >
+                    <Download size={16} />
+                    <span>Download PDF</span>
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* SELECTED SEMESTER CERTIFICATE */}
@@ -613,6 +638,179 @@ const IssuedCertificates = () => {
         .toolbar-button:hover {
           transform: translateY(-1px);
           opacity: .9;
+        }
+
+        .certificate-archive {
+          max-width: 1100px;
+          margin: 0 auto 22px;
+          overflow: hidden;
+          border: 1px solid #dce5f1;
+          border-radius: 17px;
+          background: #ffffff;
+          box-shadow: 0 8px 24px rgba(15, 23, 42, .06);
+        }
+
+        .certificate-archive-toggle {
+          display: flex;
+          width: 100%;
+          align-items: center;
+          gap: 13px;
+          padding: 17px 20px;
+          border: 0;
+          color: #172554;
+          background: linear-gradient(110deg, #fff, #f8fbff);
+          text-align: left;
+          cursor: pointer;
+        }
+
+        .certificate-archive-toggle:hover {
+          background: #f5f8ff;
+        }
+
+        .certificate-archive-icon {
+          display: grid;
+          width: 43px;
+          height: 43px;
+          flex-shrink: 0;
+          place-items: center;
+          border-radius: 13px;
+          color: #1d4ed8;
+          background: #eaf1ff;
+        }
+
+        .certificate-archive-heading {
+          display: flex;
+          min-width: 0;
+          flex: 1;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .certificate-archive-heading strong {
+          font-size: 15px;
+          font-weight: 750;
+        }
+
+        .certificate-archive-heading > span {
+          color: #64748b;
+          font-size: 12px;
+        }
+
+        .certificate-archive-toggle-label {
+          color: #2563eb;
+          font-size: 12px;
+          font-weight: 700;
+        }
+
+        .certificate-archive-chevron {
+          flex-shrink: 0;
+          color: #64748b;
+          transition: transform .2s ease;
+        }
+
+        .certificate-archive-open .certificate-archive-chevron {
+          transform: rotate(180deg);
+        }
+
+        .certificate-archive-list {
+          display: grid;
+          gap: 10px;
+          padding: 0 16px 16px;
+          animation: certificateArchiveReveal .18s ease-out;
+        }
+
+        @keyframes certificateArchiveReveal {
+          from { opacity: 0; transform: translateY(-5px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+
+        .certificate-archive-card {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          padding: 13px 15px;
+          border: 1px solid #e5eaf2;
+          border-radius: 13px;
+          background: #ffffff;
+          transition: border-color .18s ease, background .18s ease, transform .18s ease;
+        }
+
+        .certificate-archive-card:hover {
+          transform: translateY(-1px);
+          border-color: #bfcef5;
+        }
+
+        .certificate-archive-card-selected {
+          border-color: #a9c2ff;
+          background: #f4f7ff;
+        }
+
+        .certificate-archive-select {
+          display: flex;
+          min-width: 0;
+          flex: 1;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 5px;
+          padding: 0;
+          border: 0;
+          background: transparent;
+          text-align: left;
+          cursor: pointer;
+        }
+
+        .certificate-archive-card-title {
+          display: flex;
+          max-width: 100%;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .certificate-archive-card-title strong {
+          overflow: hidden;
+          color: #172554;
+          font-size: 13px;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .certificate-current-label {
+          flex-shrink: 0;
+          padding: 3px 7px;
+          border-radius: 20px;
+          color: #1d4ed8;
+          background: #e6eeff;
+          font-size: 10px;
+          font-weight: 700;
+        }
+
+        .certificate-archive-card-meta,
+        .certificate-archive-card-date {
+          color: #64748b;
+          font-size: 11px;
+        }
+
+        .certificate-download-button {
+          display: inline-flex;
+          min-height: 38px;
+          flex-shrink: 0;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          padding: 8px 12px;
+          border: 1px solid #dbeafe;
+          border-radius: 10px;
+          color: #1d4ed8;
+          background: #eff6ff;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: background .18s ease, transform .18s ease;
+        }
+
+        .certificate-download-button:hover {
+          transform: translateY(-1px);
+          background: #dbeafe;
         }
 
         .official-certificate {
@@ -1043,6 +1241,23 @@ const IssuedCertificates = () => {
             padding: 9px 11px;
             font-size: 11px;
           }
+
+          .certificate-archive-toggle {
+            padding: 13px;
+          }
+
+          .certificate-archive-toggle-label {
+            display: none;
+          }
+
+          .certificate-archive-card {
+            align-items: flex-start;
+            flex-direction: column;
+          }
+
+          .certificate-download-button {
+            width: 100%;
+          }
         }
 
         @page {
@@ -1072,6 +1287,10 @@ const IssuedCertificates = () => {
           }
 
           .certificate-toolbar {
+            display: none !important;
+          }
+
+          .certificate-archive {
             display: none !important;
           }
 

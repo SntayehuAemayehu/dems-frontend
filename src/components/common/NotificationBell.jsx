@@ -116,7 +116,7 @@ const NotificationBell = () => {
   const handleMarkAllRead = async () => {
     setMarkingAll(true);
     try {
-      for (const n of notifications) {
+      for (const n of notifications.filter((notification) => notification.notification_type !== 'CHAT_MESSAGE')) {
         if (!n.is_read) await dispatch(markAsRead(n.id));
       }
       await dispatch(fetchUnreadCount());
@@ -134,7 +134,10 @@ const NotificationBell = () => {
   };
 
   // Filtered list
-  const filtered = notifications.filter((n) => {
+  const visibleNotifications = notifications.filter((notification) => (
+    notification.notification_type !== 'CHAT_MESSAGE'
+  ));
+  const filtered = visibleNotifications.filter((n) => {
     if (filter === 'all') return true;
     if (filter === 'unread') return !n.is_read;
     return getCategory(n.notification_type) === filter;
