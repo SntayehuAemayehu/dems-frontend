@@ -8,10 +8,10 @@ import {
   MessageSquare, X, Send, Users, User, RefreshCw, ChevronLeft,
   Plus, Search, UserPlus, Loader, Trash2, Pencil, Check, CheckCheck,
   Paperclip, Image as ImageIcon, Smile, MoreVertical, ArrowDown, ArrowRight,
-  Maximize2, Minimize2,
+  Maximize2, Minimize2, Phone, PhoneOff, Video, Mic, MicOff, Camera, CameraOff,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api, { getAllPages } from '../../api/api';
+import api, { getAllPages, getWebSocketUrl } from '../../api/api';
 
 // ---------- small helpers ----------
 const sameDay = (a, b) => {
@@ -96,6 +96,21 @@ const ChatWidget = () => {
   const [sending, setSending] = useState(false);
   const [users, setUsers] = useState([]);
   const [showUserList, setShowUserList] = useState(false);
+  const [showGroupModal, setShowGroupModal] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [groupAssignments, setGroupAssignments] = useState([]);
+  const [groupAssignmentId, setGroupAssignmentId] = useState('');
+  const [groupMemberIds, setGroupMemberIds] = useState([]);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [showMembersModal, setShowMembersModal] = useState(false);
+  const [newGroupMemberId, setNewGroupMemberId] = useState('');
+  const [incomingCall, setIncomingCall] = useState(null);
+  const [callStatus, setCallStatus] = useState('idle');
+  const [callType, setCallType] = useState('video');
+  const [isMuted, setIsMuted] = useState(false);
+  const [cameraEnabled, setCameraEnabled] = useState(true);
+  const [localStream, setLocalStream] = useState(null);
+  const [remoteStreams, setRemoteStreams] = useState({});
   const [startingUserId, setStartingUserId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [conversationSearch, setConversationSearch] = useState('');
@@ -119,11 +134,353 @@ const ChatWidget = () => {
   const messagesPageRef = useRef(1);
   const loadingOlderMessagesRef = useRef(false);
   const roomsLoadedRef = useRef(false);
+  const callSocketRef = useRef(null);
+  const activeCallRoomRef = useRef(null);
+  const roomsRef = useRef(rooms);
+  roomsRef.current = rooms;
+  const localStreamRef = useRef(null);
+  const peerConnectionsRef = useRef(new Map());
+  const pendingCandidatesRef = useRef(new Map());
+  const callStatusRef = useRef('idle');
+  const callStarterRef = useRef(false);
+  const callTypeRef = useRef('video');
+  const callMembersRef = useRef(new Set());
+  const iceServersRef = useRef([{ urls: 'stun:stun.l.google.com:19302' }]);
+  const incomingCallRef = useRef(incomingCall);
+  incomingCallRef.current = incomingCall;
+
+  useEffect(() => {
+    callStatusRef.current = callStatus;
+  }, [callStatus]);
 
   // keep selected room id in a ref for polling
   useEffect(() => {
     selectedRoomIdRef.current = selectedRoom?.id ?? null;
   }, [selectedRoom]);
+
+  const sendCallSignal = useCallback((signal) => {
+    const socket = callSocketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({
+        ...signal,
+        room_id: activeCallRoomRef.current || selectedRoomIdRef.current,
+      }));
+    }
+  }, []);
+
+  const waitForCallSocket = useCallback(() => new Promise((resolve, reject) => {
+    const socket = callSocketRef.current;
+    if (!socket) {
+      reject(new Error('Call connection is not ready'));
+      return;
+    }
+    if (socket.readyState === WebSocket.OPEN) {
+      resolve();
+      return;
+    }
+    if (socket.readyState !== WebSocket.CONNECTING) {
+      reject(new Error('Call connection is closed'));
+      return;
+    }
+    const timeout = setTimeout(() => reject(new Error('Could not connect to call service')), 8000);
+    socket.addEventListener('open', () => {
+      clearTimeout(timeout);
+      resolve();
+    }, { once: true });
+    socket.addEventListener('error', () => {
+      clearTimeout(timeout);
+      reject(new Error('Could not connect to call service'));
+    }, { once: true });
+  }), []);
+
+  const getPeerConnection = useCallback((peerId) => {
+    const existing = peerConnectionsRef.current.get(String(peerId));
+    if (existing) return existing;
+
+    const connection = new RTCPeerConnection({ iceServers: iceServersRef.current });
+    localStreamRef.current?.getTracks().forEach((track) => {
+      connection.addTrack(track, localStreamRef.current);
+    });
+    connection.onicecandidate = (event) => {
+      if (event.candidate) {
+        sendCallSignal({
+          action: 'ice_candidate',
+          target_user_id: peerId,
+          candidate: event.candidate.toJSON(),
+        });
+      }
+    };
+    connection.ontrack = (event) => {
+      const [stream] = event.streams;
+      if (stream) {
+        setRemoteStreams((current) => ({ ...current, [peerId]: stream }));
+      }
+    };
+    connection.onconnectionstatechange = () => {
+      if (connection.connectionState === 'connected') {
+        callStatusRef.current = 'active';
+        setCallStatus('active');
+      }
+      if (['failed', 'closed'].includes(connection.connectionState)) {
+        setRemoteStreams((current) => {
+          const next = { ...current };
+          delete next[peerId];
+          return next;
+        });
+      }
+    };
+    peerConnectionsRef.current.set(String(peerId), connection);
+    return connection;
+  }, [sendCallSignal]);
+
+  const closePeerConnection = useCallback((peerId) => {
+    const key = String(peerId);
+    peerConnectionsRef.current.get(key)?.close();
+    peerConnectionsRef.current.delete(key);
+    pendingCandidatesRef.current.delete(key);
+    setRemoteStreams((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  const negotiateWithPeer = useCallback(async (peerId) => {
+    if (!localStreamRef.current || Number(user?.id) >= Number(peerId)) return;
+    const connection = getPeerConnection(peerId);
+    if (connection.signalingState !== 'stable') return;
+    const offer = await connection.createOffer();
+    await connection.setLocalDescription(offer);
+    sendCallSignal({
+      action: 'offer',
+      target_user_id: peerId,
+      description: connection.localDescription.toJSON(),
+    });
+  }, [getPeerConnection, sendCallSignal, user]);
+
+  const flushPendingCandidates = useCallback(async (peerId, connection) => {
+    const key = String(peerId);
+    const candidates = pendingCandidatesRef.current.get(key) || [];
+    pendingCandidatesRef.current.delete(key);
+    for (const candidate of candidates) {
+      await connection.addIceCandidate(candidate);
+    }
+  }, []);
+
+  const endCall = useCallback((notify = true) => {
+    if (notify && callStatusRef.current !== 'idle') {
+      sendCallSignal({ action: callStarterRef.current ? 'call_end' : 'call_leave' });
+    }
+    peerConnectionsRef.current.forEach((connection) => connection.close());
+    peerConnectionsRef.current.clear();
+    pendingCandidatesRef.current.clear();
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
+    callMembersRef.current.clear();
+    callStarterRef.current = false;
+    activeCallRoomRef.current = null;
+    callStatusRef.current = 'idle';
+    setCallStatus('idle');
+    setIncomingCall(null);
+    setLocalStream(null);
+    setRemoteStreams({});
+    setIsMuted(false);
+    setCameraEnabled(true);
+  }, [sendCallSignal]);
+
+  const handleCallSignal = useCallback(async (signal) => {
+    if (!signal || Number(signal.user_id) === Number(user?.id)) return;
+    if (signal.target_user_id && Number(signal.target_user_id) !== Number(user?.id)) return;
+    if (
+      signal.action !== 'call_start'
+      && activeCallRoomRef.current
+      && String(signal.room_id) !== String(activeCallRoomRef.current)
+    ) return;
+
+    try {
+      if (signal.action === 'call_start' && callStatusRef.current === 'idle') {
+        activeCallRoomRef.current = signal.room_id;
+        callMembersRef.current = new Set([signal.user_id]);
+        callTypeRef.current = signal.call_type;
+        setIncomingCall({
+          userId: signal.user_id,
+          name: signal.user_name,
+          type: signal.call_type,
+          roomId: signal.room_id,
+        });
+        const inviteRoom = roomsRef.current.find(
+          (room) => String(room.id) === String(signal.room_id),
+        );
+        if (inviteRoom) {
+          selectedRoomIdRef.current = inviteRoom.id;
+          setSelectedRoom(inviteRoom);
+          setMessages([]);
+          setShowChatActions(false);
+          setShowUserList(false);
+        }
+        setIsOpen(true);
+        toast(`${signal.user_name} is starting a group ${signal.call_type} call`);
+      } else if (signal.action === 'call_join') {
+        callMembersRef.current.add(signal.user_id);
+        if (callStatusRef.current !== 'idle' && localStreamRef.current) {
+          await negotiateWithPeer(signal.user_id);
+        }
+      } else if (signal.action === 'offer' && callStatusRef.current !== 'idle' && localStreamRef.current) {
+        const connection = getPeerConnection(signal.user_id);
+        await connection.setRemoteDescription(signal.description);
+        await flushPendingCandidates(signal.user_id, connection);
+        const answer = await connection.createAnswer();
+        await connection.setLocalDescription(answer);
+        sendCallSignal({
+          action: 'answer',
+          target_user_id: signal.user_id,
+          description: connection.localDescription.toJSON(),
+        });
+      } else if (signal.action === 'answer') {
+        const connection = peerConnectionsRef.current.get(String(signal.user_id));
+        if (connection) {
+          await connection.setRemoteDescription(signal.description);
+          await flushPendingCandidates(signal.user_id, connection);
+        }
+      } else if (signal.action === 'ice_candidate') {
+        const connection = peerConnectionsRef.current.get(String(signal.user_id));
+        if (connection?.remoteDescription) {
+          await connection.addIceCandidate(signal.candidate);
+        } else {
+          const key = String(signal.user_id);
+          const queued = pendingCandidatesRef.current.get(key) || [];
+          queued.push(signal.candidate);
+          pendingCandidatesRef.current.set(key, queued);
+        }
+      } else if (signal.action === 'call_leave') {
+        callMembersRef.current.delete(signal.user_id);
+        closePeerConnection(signal.user_id);
+      } else if (signal.action === 'call_decline') {
+        callMembersRef.current.delete(signal.user_id);
+        if (Number(incomingCallRef.current?.userId) === Number(signal.user_id)) {
+          setIncomingCall(null);
+          activeCallRoomRef.current = null;
+        }
+      } else if (signal.action === 'call_end') {
+        endCall(false);
+      }
+    } catch (error) {
+      console.error('Call signaling failed:', error);
+      toast.error('The call connection could not be established.');
+    }
+  }, [
+    closePeerConnection, endCall, flushPendingCandidates, getPeerConnection,
+    negotiateWithPeer, sendCallSignal, user,
+  ]);
+
+  const startGroupCall = useCallback(async (type) => {
+    if (!selectedRoom || selectedRoom.room_type !== 'GROUP' || callStatusRef.current !== 'idle' || incomingCallRef.current) return;
+    try {
+      activeCallRoomRef.current = selectedRoom.id;
+      await waitForCallSocket();
+      const { data: callConfig } = await api.get('/chat/call-config/');
+      iceServersRef.current = callConfig.ice_servers;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: type === 'video',
+      });
+      localStreamRef.current = stream;
+      callTypeRef.current = type;
+      callStarterRef.current = true;
+      callMembersRef.current = new Set([user.id]);
+      callStatusRef.current = 'calling';
+      setLocalStream(stream);
+      setCallType(type);
+      setCallStatus('calling');
+      setCameraEnabled(type === 'video');
+      sendCallSignal({ action: 'call_start', call_type: type });
+    } catch (error) {
+      activeCallRoomRef.current = null;
+      console.error('Could not start group call:', error);
+      toast.error(error.name === 'NotAllowedError'
+        ? 'Allow microphone and camera access to start a call.'
+        : error.message || 'Could not start the call.');
+    }
+  }, [selectedRoom, sendCallSignal, user, waitForCallSocket]);
+
+  const declineGroupCall = useCallback(() => {
+    sendCallSignal({ action: 'call_decline' });
+    setIncomingCall(null);
+    activeCallRoomRef.current = null;
+    callMembersRef.current.clear();
+  }, [sendCallSignal]);
+
+  const acceptGroupCall = useCallback(async () => {
+    if (!incomingCall || callStatusRef.current !== 'idle') return;
+    try {
+      await waitForCallSocket();
+      const { data: callConfig } = await api.get('/chat/call-config/');
+      iceServersRef.current = callConfig.ice_servers;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: incomingCall.type === 'video',
+      });
+      localStreamRef.current = stream;
+      callTypeRef.current = incomingCall.type;
+      callStarterRef.current = false;
+      callStatusRef.current = 'connecting';
+      setLocalStream(stream);
+      setCallType(incomingCall.type);
+      setCallStatus('connecting');
+      setCameraEnabled(incomingCall.type === 'video');
+      callMembersRef.current.add(incomingCall.userId);
+      const peers = [...callMembersRef.current];
+      peers.forEach((peerId) => {
+        if (Number(peerId) !== Number(user.id)) {
+          void negotiateWithPeer(peerId).catch((error) => {
+            console.error('Could not negotiate a group call peer:', error);
+            toast.error('The call connection could not be established.');
+          });
+        }
+      });
+      sendCallSignal({ action: 'call_join' });
+      setIncomingCall(null);
+    } catch (error) {
+      console.error('Could not join group call:', error);
+      toast.error(error.name === 'NotAllowedError'
+        ? 'Allow microphone and camera access to join the call.'
+        : error.message || 'Could not join the call.');
+    }
+  }, [incomingCall, negotiateWithPeer, sendCallSignal, user, waitForCallSocket]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) return undefined;
+    const token = localStorage.getItem('access_token');
+    if (!token) return undefined;
+    const socket = new WebSocket(getWebSocketUrl('/ws/chat/calls/', { token }));
+    callSocketRef.current = socket;
+    socket.onmessage = (event) => {
+      try {
+        void handleCallSignal(JSON.parse(event.data));
+      } catch (error) {
+        console.error('Invalid call signal received:', error);
+      }
+    };
+    socket.onerror = () => {
+      if (callStatusRef.current !== 'idle') {
+        toast.error('The call signaling connection was interrupted.');
+      }
+    };
+    return () => {
+      if (callStatusRef.current !== 'idle' && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({
+          action: callStarterRef.current ? 'call_end' : 'call_leave',
+          room_id: activeCallRoomRef.current,
+        }));
+      }
+      socket.close();
+      if (callSocketRef.current === socket) callSocketRef.current = null;
+      peerConnectionsRef.current.forEach((connection) => connection.close());
+      peerConnectionsRef.current.clear();
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      localStreamRef.current = null;
+    };
+  }, [handleCallSignal, isAuthenticated, user?.id]);
 
   // =========================================================
   //  API helpers
@@ -187,6 +544,24 @@ const ChatWidget = () => {
       if (!silent && selectedRoomIdRef.current === roomId) setLoadingMessages(false);
     }
   }, [isAuthenticated, markMessagesAsRead]);
+
+  useEffect(() => {
+    if (incomingCall && selectedRoom?.id === incomingCall.roomId) {
+      void fetchMessages(incomingCall.roomId);
+    }
+  }, [fetchMessages, incomingCall, selectedRoom?.id]);
+
+  useEffect(() => {
+    if (!incomingCall || String(selectedRoom?.id) === String(incomingCall.roomId)) return;
+    const inviteRoom = rooms.find((room) => String(room.id) === String(incomingCall.roomId));
+    if (!inviteRoom) return;
+    selectedRoomIdRef.current = inviteRoom.id;
+    setSelectedRoom(inviteRoom);
+    setMessages([]);
+    lastMessageIdRef.current = null;
+    messagesPageRef.current = 1;
+    setHasMoreMessages(false);
+  }, [incomingCall, rooms, selectedRoom?.id]);
 
   const fetchOlderMessages = useCallback(async (roomId) => {
     if (!isAuthenticated || !roomId || !hasMoreMessages || loadingOlderMessagesRef.current) return;
@@ -520,6 +895,112 @@ const ChatWidget = () => {
     }
   }, [isAuthenticated, user, fetchMessages, startingUserId]);
 
+  const loadGroupAssignments = useCallback(async () => {
+    try {
+      const { data } = await api.get('/chat/groups/assignment-options/');
+      setGroupAssignments(Array.isArray(data) ? data : []);
+    } catch (error) {
+      console.error('Could not load assignment groups:', error);
+      toast.error(apiErrorMessage(error, 'Could not load your assignments.'));
+    }
+  }, []);
+
+  const openGroupCreator = useCallback(() => {
+    setGroupName('');
+    setGroupAssignmentId('');
+    setGroupMemberIds([]);
+    setShowUserList(false);
+    setShowGroupModal(true);
+    if (!initialUsersLoaded) fetchUsers();
+    void loadGroupAssignments();
+  }, [fetchUsers, initialUsersLoaded, loadGroupAssignments]);
+
+  const createGroup = useCallback(async () => {
+    if (!groupName.trim() || groupMemberIds.length === 0 || creatingGroup) return;
+    setCreatingGroup(true);
+    try {
+      const { data: room } = await api.post('/chat/groups/', {
+        name: groupName.trim(),
+        participant_ids: groupMemberIds,
+        assignment_id: groupAssignmentId || null,
+      });
+      setRooms((current) => [room, ...current.filter((item) => item.id !== room.id)]);
+      setSelectedRoom(room);
+      selectedRoomIdRef.current = room.id;
+      setMessages([]);
+      lastMessageIdRef.current = null;
+      messagesPageRef.current = 1;
+      setHasMoreMessages(false);
+      setShowGroupModal(false);
+      setGroupMemberIds([]);
+      void fetchMessages(room.id);
+      toast.success('Group created');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not create the group.'));
+    } finally {
+      setCreatingGroup(false);
+    }
+  }, [creatingGroup, fetchMessages, groupAssignmentId, groupMemberIds, groupName]);
+
+  const refreshGroupDetails = useCallback(async (roomId) => {
+    const { data } = await api.get(`/chat/rooms/${roomId}/`);
+    setSelectedRoom(data);
+    setRooms((current) => current.map((room) => (room.id === roomId ? data : room)));
+  }, []);
+
+  const addGroupMember = useCallback(async () => {
+    if (!selectedRoom || !newGroupMemberId) return;
+    try {
+      await api.post(`/chat/rooms/${selectedRoom.id}/participants/`, {
+        user_id: newGroupMemberId,
+      });
+      await refreshGroupDetails(selectedRoom.id);
+      setNewGroupMemberId('');
+      toast.success('Member added');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not add this member.'));
+    }
+  }, [newGroupMemberId, refreshGroupDetails, selectedRoom]);
+
+  const removeGroupMember = useCallback(async (memberId) => {
+    if (!selectedRoom) return;
+    try {
+      await api.delete(`/chat/rooms/${selectedRoom.id}/participants/`, {
+        data: { user_id: memberId },
+      });
+      await refreshGroupDetails(selectedRoom.id);
+      toast.success('Member removed');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not remove this member.'));
+    }
+  }, [refreshGroupDetails, selectedRoom]);
+
+  const leaveGroup = useCallback(async () => {
+    if (!selectedRoom) return;
+    try {
+      await api.post(`/chat/rooms/${selectedRoom.id}/leave/`);
+      setRooms((current) => current.filter((room) => room.id !== selectedRoom.id));
+      setSelectedRoom(null);
+      setMessages([]);
+      setShowMembersModal(false);
+      toast.success('You left the group');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not leave this group.'));
+    }
+  }, [selectedRoom]);
+
+  const togglePinnedMessage = useCallback(async (message) => {
+    try {
+      const { data } = message.is_pinned
+        ? await api.delete(`/chat/messages/${message.id}/pin/`)
+        : await api.post(`/chat/messages/${message.id}/pin/`);
+      setMessages((current) => current.map((item) => (item.id === data.id ? data : item)));
+      toast.success(data.is_pinned ? 'Message pinned' : 'Message unpinned');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not update the pinned message.'));
+    }
+  }, []);
+
   const uploadAttachment = useCallback(async (file) => {
     if (!file || !selectedRoom) return;
     const form = new FormData();
@@ -700,6 +1181,33 @@ const ChatWidget = () => {
     });
   }, [rooms, conversationSearch, roomTitle]);
 
+  const selectedGroupAssignment = groupAssignments.find(
+    (assignment) => String(assignment.id) === String(groupAssignmentId),
+  );
+  const maxGroupInvitees = groupAssignmentId
+    && Number(selectedGroupAssignment?.teacher_id) !== Number(user?.id)
+    ? 18
+    : 19;
+  const groupUserOptions = selectedGroupAssignment
+    ? selectedGroupAssignment.participants.filter((person) => Number(person.id) !== Number(user?.id))
+    : users.filter((person) =>
+      person.role === 'STUDENT'
+      && Number(contactIdOf(person)) !== Number(user?.id),
+    );
+  const selectedRoomAssignment = groupAssignments.find(
+    (assignment) => String(assignment.id) === String(selectedRoom?.assignment),
+  );
+  const memberCandidates = selectedRoomAssignment
+    ? selectedRoomAssignment.participants.filter(
+      (person) => !(selectedRoom?.participants || []).some((id) => Number(id) === Number(person.id)),
+    )
+    : users.filter((person) =>
+      person.role === 'STUDENT'
+      && !(selectedRoom?.participants || []).some((id) => Number(id) === Number(contactIdOf(person)))
+      && Number(contactIdOf(person)) !== Number(user?.id),
+    );
+  const firstPinnedMessage = messages.find((message) => message.is_pinned);
+
   const selectedPeer = selectedRoom?.participants_info?.find(
     (participant) => Number(participant.id) !== Number(user?.id),
   );
@@ -798,10 +1306,16 @@ const ChatWidget = () => {
           <h2>Messages</h2>
           <span>{rooms.length} conversation{rooms.length === 1 ? '' : 's'}</span>
         </div>
-        <button type="button" className="chat-new-button" onClick={startNewChat} title="Start a new chat">
-          <Plus size={17} />
-          <span>New chat</span>
-        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button type="button" className="chat-new-button" onClick={startNewChat} title="Start a new chat">
+            <Plus size={16} />
+            <span>New</span>
+          </button>
+          <button type="button" className="chat-new-button" onClick={openGroupCreator} title="Create a group">
+            <Users size={16} />
+            <span>Group</span>
+          </button>
+        </div>
       </div>
       <div className="chat-presence-row">
         <span className={`chat-presence-dot ${myStatus === 'ONLINE' ? 'chat-presence-dot-online' : ''}`} />
@@ -957,10 +1471,48 @@ const ChatWidget = () => {
                   : peerStatus === 'AWAY' || peerStatus === 'BUSY'
                     ? peerStatus.charAt(0) + peerStatus.slice(1).toLowerCase()
                     : statusLabelFor(selectedPeer?.id))
-                : `${selectedRoom.participants?.length || 0} participants`
+                : `${selectedRoom.participants?.length || 0} participants${selectedRoom.assignment_title ? ` · ${selectedRoom.assignment_title}` : ''}`
               : 'Your conversations and contacts'}
           </div>
         </div>
+
+        {selectedRoom?.room_type === 'GROUP' && (
+          <>
+            <button
+              type="button"
+              onClick={() => startGroupCall('audio')}
+              className="chat-header-action"
+              disabled={callStatus !== 'idle' || Boolean(incomingCall)}
+              title="Start voice call"
+              aria-label="Start voice call"
+            >
+              <Phone size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => startGroupCall('video')}
+              className="chat-header-action"
+              disabled={callStatus !== 'idle' || Boolean(incomingCall)}
+              title="Start video call"
+              aria-label="Start video call"
+            >
+              <Video size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!initialUsersLoaded) fetchUsers();
+                if (selectedRoom.assignment && !groupAssignments.length) void loadGroupAssignments();
+                setShowMembersModal(true);
+              }}
+              className="chat-header-action"
+              title="Group members"
+              aria-label="Group members"
+            >
+              <Users size={18} />
+            </button>
+          </>
+        )}
 
         {selectedRoom && (
           <button
@@ -1107,11 +1659,238 @@ const ChatWidget = () => {
         </div>
       </Modal>
 
+      <Modal
+        open={showGroupModal}
+        onCancel={() => setShowGroupModal(false)}
+        title="Create a group"
+        okText={creatingGroup ? 'Creating…' : 'Create group'}
+        onOk={createGroup}
+        okButtonProps={{ disabled: creatingGroup || !groupName.trim() || groupMemberIds.length === 0, loading: creatingGroup }}
+        destroyOnHidden
+      >
+        <label style={{ display: 'block', marginBottom: 12, color: '#334155', fontSize: 13 }}>
+          Group name
+          <input
+            value={groupName}
+            maxLength={100}
+            onChange={(event) => setGroupName(event.target.value)}
+            placeholder="e.g. Biology project team"
+            style={{ display: 'block', width: '100%', marginTop: 5, padding: 9, border: '1px solid #cbd5e1', borderRadius: 8 }}
+          />
+        </label>
+        <label style={{ display: 'block', marginBottom: 12, color: '#334155', fontSize: 13 }}>
+          Link to an assignment (optional)
+          <select
+            value={groupAssignmentId}
+            onChange={(event) => {
+              setGroupAssignmentId(event.target.value);
+              setGroupMemberIds([]);
+            }}
+            style={{ display: 'block', width: '100%', marginTop: 5, padding: 9, border: '1px solid #cbd5e1', borderRadius: 8 }}
+          >
+            <option value="">No assignment</option>
+            {groupAssignments.map((assignment) => (
+              <option key={assignment.id} value={assignment.id}>
+                {assignment.course_title} · {assignment.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div style={{ margin: '12px 0 6px', color: '#334155', fontSize: 13, fontWeight: 600 }}>
+          Add students ({groupMemberIds.length}/{maxGroupInvitees} selected)
+        </div>
+        {groupAssignmentId && (
+          <div style={{ marginBottom: 8, color: '#64748b', fontSize: 12 }}>
+            The course teacher will also be included in this assignment group.
+          </div>
+        )}
+        <div className="chat-contact-list">
+          {isLoadingUsers ? (
+            <div className="chat-contact-empty"><Loader size={18} className="chat-spinner" /> Loading students…</div>
+          ) : groupUserOptions.length === 0 ? (
+            <div className="chat-contact-empty">No students available for this group.</div>
+          ) : groupUserOptions.map((person) => {
+            const personId = contactIdOf(person);
+            const name = person.full_name || person.user?.full_name || 'Student';
+            const checked = groupMemberIds.some((id) => String(id) === String(personId));
+            return (
+              <label key={personId} className="chat-contact-item" style={{ cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={!checked && groupMemberIds.length >= maxGroupInvitees}
+                  onChange={() => setGroupMemberIds((current) => checked
+                    ? current.filter((id) => String(id) !== String(personId))
+                    : [...current, personId])}
+                />
+                <Avatar text={name.charAt(0)} image={person.profile_picture} />
+                <span className="chat-contact-copy"><strong>{name}</strong></span>
+              </label>
+            );
+          })}
+        </div>
+      </Modal>
+
+      <Modal
+        open={showMembersModal}
+        onCancel={() => setShowMembersModal(false)}
+        title={`${roomTitle(selectedRoom)} · Members`}
+        footer={null}
+        destroyOnHidden
+      >
+        <div style={{ maxHeight: 340, overflowY: 'auto' }}>
+          {(selectedRoom?.participants_info || []).map((member) => (
+            <div key={member.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 2px', borderBottom: '1px solid #f1f5f9' }}>
+              <Avatar text={member.full_name?.charAt(0)} image={member.profile_picture} />
+              <span style={{ flex: 1, color: '#1e293b', fontSize: 13 }}>
+                {member.full_name}{Number(member.id) === Number(selectedRoom?.created_by) ? ' · creator' : ''}
+              </span>
+              {selectedRoom?.can_manage
+                && Number(member.id) !== Number(selectedRoom?.created_by)
+                && Number(member.id) !== Number(selectedRoomAssignment?.teacher_id)
+                && (
+                <button type="button" className="chat-header-action" style={{ color: '#dc2626', borderColor: '#fecaca', background: '#fff' }} onClick={() => removeGroupMember(member.id)} aria-label={`Remove ${member.full_name}`}>
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        {selectedRoom?.can_manage && (
+          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+            <select
+              value={newGroupMemberId}
+              onChange={(event) => setNewGroupMemberId(event.target.value)}
+              style={{ flex: 1, minWidth: 0, padding: 9, border: '1px solid #cbd5e1', borderRadius: 8 }}
+            >
+              <option value="">Choose a student to add</option>
+              {memberCandidates.map((person) => (
+                <option key={person.id || contactIdOf(person)} value={person.id || contactIdOf(person)}>
+                  {person.full_name || person.user?.full_name}
+                </option>
+              ))}
+            </select>
+            <button type="button" onClick={addGroupMember} disabled={!newGroupMemberId} className="chat-new-button">
+              <UserPlus size={15} /> Add
+            </button>
+          </div>
+        )}
+        {selectedRoom?.created_by !== user?.id && (
+          <button type="button" onClick={leaveGroup} style={{ marginTop: 14, padding: '8px 10px', border: '1px solid #fecaca', borderRadius: 8, color: '#b91c1c', background: '#fff', cursor: 'pointer' }}>
+            Leave group
+          </button>
+        )}
+      </Modal>
+
       {/* ============ BODY ============ */}
       <div className={`chat-workspace ${selectedRoom ? 'chat-workspace-selected' : ''}`}>
         {renderConversationSidebar()}
         {selectedRoom ? (
           <div className="chat-thread">
+          {incomingCall && callStatus === 'idle' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', color: '#1e293b', background: '#eff6ff', borderBottom: '1px solid #dbeafe' }}>
+              <span style={{ flex: 1, fontSize: 13 }}>
+                <strong>{incomingCall.name}</strong> is starting a {incomingCall.type} call
+              </span>
+              <button type="button" onClick={acceptGroupCall} className="chat-new-button">
+                Join
+              </button>
+              <button type="button" onClick={declineGroupCall} className="chat-header-action" style={{ color: '#475569', borderColor: '#cbd5e1', background: '#fff' }} aria-label="Decline call">
+                <X size={15} />
+              </button>
+            </div>
+          )}
+          {callStatus !== 'idle' && (
+            <div style={{ padding: 10, background: '#0f172a', color: '#fff', borderBottom: '1px solid #334155' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12 }}>
+                <strong>{callStatus === 'active' ? 'Call connected' : 'Connecting your group call…'}</strong>
+                <span>{Object.keys(remoteStreams).length + 1} participants</span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxHeight: 180, overflowY: 'auto' }}>
+                {callType === 'video' && localStream && (
+                  <video
+                    ref={(element) => {
+                      if (element && element.srcObject !== localStream) element.srcObject = localStream;
+                    }}
+                    autoPlay
+                    muted
+                    playsInline
+                    aria-label="Your camera"
+                    style={{ width: 140, height: 100, objectFit: 'cover', borderRadius: 8, background: '#1e293b' }}
+                  />
+                )}
+                {Object.entries(remoteStreams).map(([participantId, stream]) => (
+                  callType === 'video'
+                    ? (
+                      <video
+                        key={participantId}
+                        ref={(element) => {
+                          if (element && element.srcObject !== stream) element.srcObject = stream;
+                        }}
+                        autoPlay
+                        playsInline
+                        aria-label="Group member video"
+                        style={{ width: 140, height: 100, objectFit: 'cover', borderRadius: 8, background: '#1e293b' }}
+                      />
+                    )
+                    : (
+                      <audio
+                        key={participantId}
+                        ref={(element) => {
+                          if (element && element.srcObject !== stream) element.srcObject = stream;
+                        }}
+                        autoPlay
+                      />
+                    )
+                ))}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 9 }}>
+                <button
+                  type="button"
+                  className="chat-header-action"
+                  onClick={() => {
+                    const nextMuted = !isMuted;
+                    localStreamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !nextMuted; });
+                    setIsMuted(nextMuted);
+                  }}
+                  aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                  title={isMuted ? 'Unmute' : 'Mute'}
+                >
+                  {isMuted ? <MicOff size={17} /> : <Mic size={17} />}
+                </button>
+                {callType === 'video' && (
+                  <button
+                    type="button"
+                    className="chat-header-action"
+                    onClick={() => {
+                      const nextEnabled = !cameraEnabled;
+                      localStreamRef.current?.getVideoTracks().forEach((track) => { track.enabled = nextEnabled; });
+                      setCameraEnabled(nextEnabled);
+                    }}
+                    aria-label={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+                    title={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+                  >
+                    {cameraEnabled ? <Camera size={17} /> : <CameraOff size={17} />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="chat-header-action"
+                  onClick={() => endCall(true)}
+                  aria-label="Leave call"
+                  title="Leave call"
+                  style={{ color: '#fff', background: '#dc2626', borderColor: '#dc2626' }}
+                >
+                  <PhoneOff size={17} />
+                </button>
+              </div>
+            </div>
+          )}
+          {firstPinnedMessage && (
+            <div style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', color: '#1e3a8a', background: '#eff6ff', fontSize: 12 }}>
+              <strong>Pinned:</strong> {firstPinnedMessage.content}
+            </div>
+          )}
           <div
             ref={messagesScrollRef}
             onScroll={onMessagesScroll}
@@ -1229,6 +2008,16 @@ const ChatWidget = () => {
                           )}
                         </div>
 
+                        {selectedRoom.room_type === 'GROUP' && !msg._optimistic && (
+                          <button
+                            type="button"
+                            onClick={() => togglePinnedMessage(msg)}
+                            style={{ ...smallLinkBtn, color: msg.is_pinned ? '#2563eb' : '#64748b' }}
+                            title={msg.is_pinned ? 'Unpin message' : 'Pin message'}
+                          >
+                            {msg.is_pinned ? 'Unpin' : 'Pin'}
+                          </button>
+                        )}
                         {isMine && !msg._optimistic && !isEditing && (
                           <div style={{
                             display: 'flex', gap: 6, marginTop: 2,
