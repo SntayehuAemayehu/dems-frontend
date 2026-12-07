@@ -26,14 +26,18 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
   const { user } = useSelector((state) => state.auth || {});
   const [showMaterialModal, setShowMaterialModal] = useState(false);
   const [showAssignmentModal, setShowAssignmentModal] = useState(false);
+  const [materialModalMode, setMaterialModalMode] = useState('add');
+  const [assignmentModalMode, setAssignmentModalMode] = useState('add');
   const [showViewModal, setShowViewModal] = useState(false); // For View Button
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [materials, setMaterials] = useState([]);
+  const [materialsLoading, setMaterialsLoading] = useState(false);
   const [assignments, setAssignments] = useState([]);
   const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [assignmentsError, setAssignmentsError] = useState('');
+  const [togglingAssignmentId, setTogglingAssignmentId] = useState(null);
   const [materialData, setMaterialData] = useState({
     title: '',
     description: '',
@@ -139,10 +143,14 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
 
   const fetchMaterials = async (courseId) => {
     try {
+      setMaterialsLoading(true);
       setMaterials(await getAllPages(`/courses/${courseId}/materials/`));
     } catch (error) {
       console.error('Failed to fetch materials:', error);
       setMaterials([]);
+      toast.error(error.response?.data?.detail || 'Could not load course materials.');
+    } finally {
+      setMaterialsLoading(false);
     }
   };
 
@@ -177,6 +185,23 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
       toast.success(data.is_visible ? 'Material is visible to students.' : 'Material hidden from students.');
     } catch (error) {
       toast.error(error.response?.data?.error || 'Could not change material visibility.');
+    }
+  };
+
+  const toggleAssignmentVisibility = async (assignment) => {
+    setTogglingAssignmentId(assignment.id);
+    try {
+      const { data } = await api.patch(`/courses/assignments/${assignment.id}/`, {
+        is_visible: !assignment.is_visible,
+      });
+      setAssignments((current) => current.map((item) => (
+        item.id === assignment.id ? data : item
+      )));
+      toast.success(data.is_visible ? 'Assignment is visible to students.' : 'Assignment hidden from students.');
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not change assignment visibility.');
+    } finally {
+      setTogglingAssignmentId(null);
     }
   };
 
@@ -343,37 +368,45 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
     }
   };
 
-  const openMaterialModal = (course) => {
+  const openMaterialModal = (course, mode = 'add') => {
     setSelectedCourse(course);
-    fetchMaterials(course.id);
-    setMaterialData({
-      title: '',
-      description: '',
-      material_type: 'PDF',
-      file: null,
-    });
-    setFilePreview(null);
-    setUploadProgress(0);
+    setMaterialModalMode(mode);
+    if (mode === 'view') {
+      void fetchMaterials(course.id);
+    } else {
+      setMaterialData({
+        title: '',
+        description: '',
+        material_type: 'PDF',
+        file: null,
+      });
+      setFilePreview(null);
+      setUploadProgress(0);
+    }
     setShowMaterialModal(true);
   };
 
-  const openAssignmentModal = (course) => {
+  const openAssignmentModal = (course, mode = 'add') => {
     setSelectedCourse(course);
-    setAssignments([]);
-    setAssignmentsError('');
-    fetchAssignments(course.id);
-    setAssignmentData({
-      title: '',
-      description: '',
-      due_date: '',
-      total_marks: 100,
-      attachment: null,
-      video_attachment: null,
-      link_url: '',
-    });
-    setAssignmentFilePreview(null);
-    setAssignmentVideoPreview(null);
-    setUploadProgress(0);
+    setAssignmentModalMode(mode);
+    if (mode === 'view') {
+      setAssignments([]);
+      setAssignmentsError('');
+      void fetchAssignments(course.id);
+    } else {
+      setAssignmentData({
+        title: '',
+        description: '',
+        due_date: '',
+        total_marks: 100,
+        attachment: null,
+        video_attachment: null,
+        link_url: '',
+      });
+      setAssignmentFilePreview(null);
+      setAssignmentVideoPreview(null);
+      setUploadProgress(0);
+    }
     setShowAssignmentModal(true);
   };
 
@@ -451,6 +484,18 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
           .action-buttons {
             flex-wrap: wrap !important;
           }
+        }
+        .teacher-course-actions { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px !important; }
+        .teacher-course-action { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 7px; padding: 10px 12px; border: 1px solid transparent; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease; }
+        .teacher-course-action:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(15, 23, 42, .12); filter: brightness(1.02); }
+        .teacher-course-action:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+        .teacher-course-action-view { color: #334155; background: linear-gradient(135deg, #f8fafc, #e2e8f0); border-color: #e2e8f0; }
+        .teacher-course-action-course-view { grid-column: 1 / -1; }
+        .teacher-course-action-materials { color: white; background: linear-gradient(135deg, #2563eb, #4f46e5); box-shadow: 0 5px 14px rgba(37, 99, 235, .2); }
+        .teacher-course-action-assignments { color: white; background: linear-gradient(135deg, #c2410c, #db2777); box-shadow: 0 5px 14px rgba(219, 39, 119, .16); }
+        @media (max-width: 420px) {
+          .teacher-course-actions { grid-template-columns: 1fr; }
+          .teacher-course-action { min-height: 44px; }
         }
       `}</style>
 
@@ -590,76 +635,45 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                 
                 {/* Action Buttons - Live Button Removed, View Button Functional */}
                 <div style={{
-                  display: 'flex',
-                  gap: '8px',
-                  flexWrap: 'wrap',
                   paddingTop: '16px',
                   borderTop: '1px solid #e5e7eb',
-                }} className="action-buttons">
+                }} className="action-buttons teacher-course-actions">
                   <button
                     onClick={() => openViewModal(course)}
-                    style={{
-                      flex: 1,
-                      textAlign: 'center',
-                      padding: '8px',
-                      background: '#f3f4f6',
-                      color: '#374151',
-                      borderRadius: '6px',
-                      fontSize: '14px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                      minWidth: '60px',
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = '#e5e7eb'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = '#f3f4f6'}
+                    className="teacher-course-action teacher-course-action-view teacher-course-action-course-view"
                   >
-                    <Eye size={16} style={{ display: 'inline', marginRight: '4px' }} />
+                    <Eye size={16} />
                     View
                   </button>
                   
                   <button
-                    onClick={() => openMaterialModal(course)}
-                    style={{
-                      flex: 1,
-                      textAlign: 'center',
-                      padding: '8px',
-                      background: '#dbeafe',
-                      color: '#2563eb',
-                      borderRadius: '6px',
-                      fontSize: '14px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                      minWidth: '60px',
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = '#bfdbfe'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = '#dbeafe'}
+                    onClick={() => openMaterialModal(course, 'view')}
+                    className="teacher-course-action teacher-course-action-materials"
                   >
-                    <Upload size={16} style={{ display: 'inline', marginRight: '4px' }} />
-                    Materials
+                    <Eye size={16} />
+                    View materials
+                  </button>
+                  <button
+                    onClick={() => openMaterialModal(course, 'add')}
+                    className="teacher-course-action teacher-course-action-view"
+                  >
+                    <Upload size={16} />
+                    Add material
                   </button>
                   
                   <button
-                    onClick={() => openAssignmentModal(course)}
-                    style={{
-                      flex: 1,
-                      textAlign: 'center',
-                      padding: '8px',
-                      background: '#fef3c7',
-                      color: '#d97706',
-                      borderRadius: '6px',
-                      fontSize: '14px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                      minWidth: '60px',
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = '#fde68a'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = '#fef3c7'}
+                    onClick={() => openAssignmentModal(course, 'view')}
+                    className="teacher-course-action teacher-course-action-assignments"
                   >
-                    <Paperclip size={16} style={{ display: 'inline', marginRight: '4px' }} />
-                    Assignments
+                    <Eye size={16} />
+                    View assignments
+                  </button>
+                  <button
+                    onClick={() => openAssignmentModal(course, 'add')}
+                    className="teacher-course-action teacher-course-action-view"
+                  >
+                    <Plus size={16} />
+                    Add assignment
                   </button>
                 </div>
               </div>
@@ -813,7 +827,7 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                 margin: 0,
               }}>
                 <Upload size={20} style={{ display: 'inline', marginRight: '8px', color: '#2563eb' }} />
-                Course Materials - {selectedCourse.title}
+                {materialModalMode === 'view' ? 'Course Materials' : 'Add Course Material'} - {selectedCourse.title}
               </h2>
               <button
                 onClick={() => setShowMaterialModal(false)}
@@ -829,8 +843,15 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
               </button>
             </div>
 
+            {materialModalMode === 'view' && materialsLoading && (
+              <p role="status" style={{ color: '#64748b', padding: '12px 0' }}>Loading course materials…</p>
+            )}
+            {materialModalMode === 'view' && !materialsLoading && materials.length === 0 && (
+              <p style={{ color: '#64748b', padding: '12px 0' }}>No materials have been added to this course yet.</p>
+            )}
+
             {/* List existing materials */}
-            {materials.length > 0 && (
+            {materialModalMode === 'view' && !materialsLoading && materials.length > 0 && (
               <div style={{ marginBottom: '16px' }}>
                 <h3 style={{
                   fontSize: '14px',
@@ -846,7 +867,9 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                     <div key={material.id} style={{
                       display: 'flex',
                       justifyContent: 'space-between',
-                      alignItems: 'center',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      flexWrap: 'wrap',
                       padding: '8px 12px',
                       border: '1px solid #e5e7eb',
                       borderRadius: '6px',
@@ -860,7 +883,7 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                           {material.description && <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>{material.description}</div>}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginLeft: 8 }}>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
                           onClick={() => toggleMaterialVisibility(material)}
@@ -912,6 +935,7 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
             )}
 
             {/* Upload form */}
+            {materialModalMode === 'add' && (
             <form onSubmit={handleUploadMaterial}>
               <div style={{ marginBottom: '12px' }}>
                 <label style={{
@@ -1086,6 +1110,7 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}
@@ -1122,7 +1147,7 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                 margin: 0,
               }}>
                 <Paperclip size={20} style={{ display: 'inline', marginRight: '8px', color: '#d97706' }} />
-                Assignments - {selectedCourse.title}
+                {assignmentModalMode === 'view' ? 'Course Assignments' : 'Add Course Assignment'} - {selectedCourse.title}
               </h2>
               <button
                 onClick={() => setShowAssignmentModal(false)}
@@ -1139,7 +1164,7 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
             </div>
 
             {/* List existing assignments */}
-            {assignmentsLoading ? (
+            {assignmentModalMode === 'view' && (assignmentsLoading ? (
               <p role="status" style={{ color: '#64748b', padding: '12px 0' }}>Loading posted assignments…</p>
             ) : assignmentsError ? (
               <p role="alert" style={{ color: '#b91c1c', padding: '12px 0' }}>{assignmentsError}</p>
@@ -1159,14 +1184,16 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                     <div key={assignment.id} style={{
                       display: 'flex',
                       justifyContent: 'space-between',
-                      alignItems: 'center',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      flexWrap: 'wrap',
                       padding: '8px 12px',
                       border: '1px solid #e5e7eb',
                       borderRadius: '6px',
                       marginBottom: '6px',
                       background: new Date(assignment.due_date) < new Date() ? '#fef2f2' : 'white',
                     }}>
-                      <div style={{ flex: 1 }}>
+                      <div style={{ flex: '1 1 190px', minWidth: 0 }}>
                         <div style={{ fontWeight: 500, fontSize: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                           {assignment.title}
                           {new Date(assignment.due_date) < new Date() && (
@@ -1188,6 +1215,11 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                             <Video size={12} style={{ display: 'inline' }} /> Video attached
                           </div>
                         )}
+                        {!assignment.is_visible && (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 4, color: '#b45309', fontSize: 11, fontWeight: 700 }}>
+                            <EyeOff size={12} /> Hidden from students
+                          </div>
+                        )}
                         {previewFile && (
                           <CourseFilePreview
                             file={previewFile.file}
@@ -1196,7 +1228,30 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                           />
                         )}
                       </div>
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginLeft: 8 }}>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          onClick={() => toggleAssignmentVisibility(assignment)}
+                          disabled={togglingAssignmentId === assignment.id}
+                          title={assignment.is_visible ? 'Hide from students' : 'Show to students'}
+                          aria-label={`${assignment.is_visible ? 'Hide' : 'Show'} ${assignment.title} for students`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            padding: '6px 9px',
+                            background: assignment.is_visible ? '#fff7ed' : '#ecfdf5',
+                            color: assignment.is_visible ? '#c2410c' : '#047857',
+                            border: 0,
+                            borderRadius: 5,
+                            cursor: togglingAssignmentId === assignment.id ? 'wait' : 'pointer',
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {assignment.is_visible ? <EyeOff size={14} /> : <Eye size={14} />}
+                          {assignment.is_visible ? 'Hide' : 'Show'}
+                        </button>
                         {assignment.attachment && (
                           <>
                             <button
@@ -1258,9 +1313,10 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
               </div>
             ) : (
               <p style={{ color: '#64748b', padding: '12px 0' }}>No assignments have been posted for this course yet.</p>
-            )}
+            ))}
 
             {/* Create Assignment Form */}
+            {assignmentModalMode === 'add' && (
             <form onSubmit={handleCreateAssignment}>
               <div style={{ marginBottom: '12px' }}>
                 <label style={{
@@ -1525,6 +1581,7 @@ import { downloadCourseFile, getCourseFileName, isOfficeDocument, openCourseFile
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

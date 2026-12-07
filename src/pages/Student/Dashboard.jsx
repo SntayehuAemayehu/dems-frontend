@@ -10,7 +10,7 @@ import {
   RefreshCw, Video, Bell, Upload, X, User,
   CreditCard, AlertCircle, LogOut, Send, Eye, Lock,
   ClipboardList, BarChart3, Home, GraduationCap,Languages, Globe, Sparkles, Map, Trophy, 
-  FileCheck, TrendingUp, MessageSquare, Settings, Fingerprint
+  FileCheck, TrendingUp, MessageSquare, Settings, Fingerprint, Trash2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { fetchCourses } from '../../store/slices/courseSlice';
@@ -32,6 +32,7 @@ import {
 } from '../../components/Motion/MotionPrimitives';
 // Add FadeInUp and StaggerContainer for the new Live Pulse section
 import { motion } from 'motion/react';
+import { Modal } from 'antd';
 // ============================================================
 // SIDEBAR NAVIGATION COMPONENT (UNTOUCHED)
 // ============================================================
@@ -334,10 +335,13 @@ const Dashboard = () => {
   const fetchNotifications = useCallback(async () => {
     try {
       const response = await api.get('/notifications/');
-      setNotifications(response.data);
-      const unread = response.data.filter(n => !n.is_read).length;
+      const items = Array.isArray(response.data)
+        ? response.data
+        : response.data?.results || [];
+      setNotifications(items);
+      const unread = items.filter(n => !n.is_read).length;
       setUnreadCount(unread);
-      console.log('🔔 Notifications:', response.data);
+      console.log('🔔 Notifications:', items);
     } catch (error) {
       console.error('Error fetching notifications:', error);
     }
@@ -456,12 +460,14 @@ const loadDashboardData = async () => {
   const markAsRead = async (id) => {
     try {
       await api.post(`/notifications/${id}/read/`);
-      setNotifications(prev => prev.map(n => 
-        n.id === id ? { ...n, is_read: true } : n
-      ));
-      setUnreadCount(prev => Math.max(0, prev - 1));
+      const notification = notifications.find((item) => item.id === id);
+      if (notification && !notification.is_read) {
+        setUnreadCount(count => Math.max(0, count - 1));
+      }
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
     } catch (error) {
       console.error('Error marking notification as read:', error);
+      toast.error('Could not mark notification as read.');
     }
   };
 
@@ -473,7 +479,45 @@ const loadDashboardData = async () => {
       toast.success('All notifications marked as read');
     } catch (error) {
       console.error('Error marking all as read:', error);
+      toast.error('Could not mark notifications as read.');
     }
+  };
+
+  const deleteNotification = async (id) => {
+    try {
+      await api.delete(`/notifications/${id}/`);
+      const notification = notifications.find((item) => item.id === id);
+      if (notification && !notification.is_read) {
+        setUnreadCount((count) => Math.max(0, count - 1));
+      }
+      setNotifications((current) => current.filter((item) => item.id !== id));
+      toast.success('Notification deleted');
+    } catch (error) {
+      console.error('Error deleting notification:', error);
+      toast.error(error.response?.data?.error || 'Could not delete notification.');
+    }
+  };
+
+  const deleteAllNotifications = () => {
+    Modal.confirm({
+      title: 'Delete all notifications?',
+      content: 'This permanently removes all notifications from your account.',
+      okText: 'Delete all',
+      okButtonProps: { danger: true },
+      cancelText: 'Cancel',
+      onOk: async () => {
+        try {
+          await api.delete('/notifications/clear-all/');
+          setNotifications([]);
+          setUnreadCount(0);
+          toast.success('Notifications deleted');
+        } catch (error) {
+          console.error('Error deleting notifications:', error);
+          toast.error(error.response?.data?.error || 'Could not delete notifications.');
+          throw error;
+        }
+      },
+    });
   };
 
   // ============ HANDLE DOCUMENT UPLOAD ============
@@ -543,10 +587,10 @@ const loadDashboardData = async () => {
   const isLoading = coursesLoading || examsLoading || loadingProfile;
 
   const stats = [
-    { name: 'Enrolled Courses', value: enrolledCourses.length, icon: BookOpen, color: '#3b82f6' },
-    { name: 'Upcoming Exams', value: upcomingExams.length, icon: Clock, color: '#f59e0b' },
-    { name: 'Completed Exams', value: completedExams.length, icon: CheckCircle, color: '#22c55e' },
-    { name: 'CGPA', value: Number.isFinite(cgpaValue) ? cgpaValue : 0, decimals: 2, icon: Award, color: '#8b5cf6' },
+    { name: 'Enrolled Courses', value: enrolledCourses.length, icon: BookOpen, color: '#3b82f6', tab: 'courses' },
+    { name: 'Upcoming Exams', value: upcomingExams.length, icon: Clock, color: '#f59e0b', tab: 'exams' },
+    { name: 'Completed Exams', value: completedExams.length, icon: CheckCircle, color: '#22c55e', tab: 'results' },
+    { name: 'CGPA', value: Number.isFinite(cgpaValue) ? cgpaValue : 0, decimals: 2, icon: Award, color: '#8b5cf6', tab: 'results' },
   ];
 
   // ✅ FIXED: Only filter for classes that are actually LIVE, not just active courses
@@ -988,6 +1032,22 @@ const renderLockBanner = () => {
                             Mark all read
                           </button>
                         )}
+                        {notifications.length > 0 && (
+                          <button
+                            onClick={deleteAllNotifications}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: '#dc2626',
+                              fontSize: '13px',
+                              cursor: 'pointer',
+                              fontWeight: 500,
+                              marginLeft: 8,
+                            }}
+                          >
+                            Delete all
+                          </button>
+                        )}
                       </div>
 
                       {notifications.length === 0 ? (
@@ -1053,6 +1113,27 @@ const renderLockBanner = () => {
                                   marginTop: '4px',
                                 }} />
                               )}
+                              <button
+                                type="button"
+                                aria-label={`Delete notification: ${notif.title || 'Notification'}`}
+                                title="Delete notification"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  deleteNotification(notif.id);
+                                }}
+                                style={{
+                                  marginLeft: 10,
+                                  border: '1px solid #fecaca',
+                                  borderRadius: 6,
+                                  background: 'white',
+                                  color: '#dc2626',
+                                  padding: 5,
+                                  cursor: 'pointer',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
                             </div>
                             {notif.link && (
                               <div style={{ marginTop: '8px' }}>
@@ -1209,6 +1290,7 @@ const renderLockBanner = () => {
                   color={s.color}
                   decimals={s.decimals}
                   trend={i === 0 ? 12 : i === 1 ? -4 : i === 2 ? 8 : 0}
+                  onClick={() => handleTabChange(s.tab)}
                 />
               </StaggerItem>
             ))}

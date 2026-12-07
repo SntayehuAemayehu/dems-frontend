@@ -533,6 +533,21 @@ const TeacherDashboard = () => {
     }
   };
 
+  const activateStatCard = (tab) => {
+    if (tab === 'courses') {
+      navigate('/teacher/courses');
+      return;
+    }
+    setActiveTab(tab);
+  };
+
+  const handleStatCardKeyDown = (event, tab) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activateStatCard(tab);
+    }
+  };
+
   // ============ LOADING STATE ============
   if (loading) {
     return (
@@ -577,7 +592,9 @@ const TeacherDashboard = () => {
           box-shadow: 0 12px 28px rgba(15, 23, 42, 0.13) !important;
           transition: transform 280ms ease, box-shadow 280ms ease;
           animation: statCardFloat 5s ease-in-out infinite;
+          cursor: pointer;
         }
+        .stats-grid > div:focus-visible { outline: 3px solid #0f172a; outline-offset: 3px; }
         .stats-grid > div:nth-child(1) {
           background: linear-gradient(135deg, #2563eb, #06b6d4) !important;
           animation-delay: 0s;
@@ -791,7 +808,13 @@ const TeacherDashboard = () => {
         gap: '16px',
         marginBottom: '24px',
       }}>
-        <div style={{
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Courses: ${stats.totalCourses}. Open courses`}
+          onClick={() => activateStatCard('courses')}
+          onKeyDown={(event) => handleStatCardKeyDown(event, 'courses')}
+          style={{
           background: 'white',
           borderRadius: '12px',
           padding: '20px',
@@ -819,7 +842,13 @@ const TeacherDashboard = () => {
           </div>
         </div>
 
-        <div style={{
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Students: ${stats.totalStudents}. Open submissions`}
+          onClick={() => activateStatCard('all')}
+          onKeyDown={(event) => handleStatCardKeyDown(event, 'all')}
+          style={{
           background: 'white',
           borderRadius: '12px',
           padding: '20px',
@@ -847,7 +876,13 @@ const TeacherDashboard = () => {
           </div>
         </div>
 
-        <div style={{
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Pending exams: ${stats.pendingExams}. Open exam submissions`}
+          onClick={() => activateStatCard('exams')}
+          onKeyDown={(event) => handleStatCardKeyDown(event, 'exams')}
+          style={{
           background: 'white',
           borderRadius: '12px',
           padding: '20px',
@@ -857,8 +892,7 @@ const TeacherDashboard = () => {
           boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)',
           borderLeft: '4px solid #f59e0b',
           cursor: 'pointer',
-        }}
-        onClick={() => setActiveTab('exams')}>
+        }}>
           <div style={{
             width: '48px',
             height: '48px',
@@ -877,7 +911,13 @@ const TeacherDashboard = () => {
           </div>
         </div>
 
-        <div style={{
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Pending assignments: ${stats.pendingAssignments}. Open assignment submissions`}
+          onClick={() => activateStatCard('assignments')}
+          onKeyDown={(event) => handleStatCardKeyDown(event, 'assignments')}
+          style={{
           background: 'white',
           borderRadius: '12px',
           padding: '20px',
@@ -887,8 +927,7 @@ const TeacherDashboard = () => {
           boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)',
           borderLeft: '4px solid #22c55e',
           cursor: 'pointer',
-        }}
-        onClick={() => setActiveTab('assignments')}>
+        }}>
           <div style={{
             width: '48px',
             height: '48px',
@@ -907,7 +946,13 @@ const TeacherDashboard = () => {
           </div>
         </div>
 
-        <div style={{
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Graded submissions: ${stats.gradedExams + stats.gradedAssignments}. Open all submissions`}
+          onClick={() => activateStatCard('all')}
+          onKeyDown={(event) => handleStatCardKeyDown(event, 'all')}
+          style={{
           background: 'white',
           borderRadius: '12px',
           padding: '20px',
@@ -935,7 +980,13 @@ const TeacherDashboard = () => {
           </div>
         </div>
 
-        <div style={{
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Total submissions: ${stats.totalSubmissions}. Open all submissions`}
+          onClick={() => activateStatCard('all')}
+          onKeyDown={(event) => handleStatCardKeyDown(event, 'all')}
+          style={{
           background: 'white',
           borderRadius: '12px',
           padding: '20px',

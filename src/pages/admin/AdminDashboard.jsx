@@ -1583,6 +1583,19 @@ const handleBatchGenerateSchedules = async () => {
     }
   ];
 
+  const activateAdminStat = (tab, status = 'all') => {
+    setActiveTab(tab);
+    setFilterStatus(status);
+    setSearchTerm('');
+  };
+
+  const handleAdminStatKeyDown = (event, tab, status) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activateAdminStat(tab, status);
+    }
+  };
+
 
   // ============ LOADING STATE ============
 
@@ -1627,6 +1640,40 @@ const handleBatchGenerateSchedules = async () => {
         .card-delay-2 { animation-delay: 0.2s; }
         .card-delay-3 { animation-delay: 0.3s; }
         .card-delay-4 { animation-delay: 0.4s; }
+        .admin-stat-card {
+          cursor: pointer;
+          position: relative;
+          overflow: hidden;
+          transition: transform 280ms cubic-bezier(.2,.8,.2,1), box-shadow 280ms ease, border-color 280ms ease;
+          animation: fadeUp .55s cubic-bezier(.16,1,.3,1) both;
+        }
+        .admin-stat-card:nth-child(1) { animation-delay: .05s; }
+        .admin-stat-card:nth-child(2) { animation-delay: .12s; }
+        .admin-stat-card:nth-child(3) { animation-delay: .19s; }
+        .admin-stat-card:nth-child(4) { animation-delay: .26s; }
+        .admin-stat-card:hover, .admin-stat-card:focus-visible {
+          transform: translateY(-7px) scale(1.025);
+          box-shadow: 0 18px 34px rgba(15,23,42,.16) !important;
+          outline: none;
+        }
+        .admin-stat-card:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+        .admin-stat-card::after {
+          content: '';
+          position: absolute;
+          width: 110px;
+          height: 110px;
+          right: -48px;
+          top: -55px;
+          border-radius: 50%;
+          background: rgba(37,99,235,.08);
+          transition: transform .35s ease;
+          pointer-events: none;
+        }
+        .admin-stat-card:hover::after { transform: scale(1.5); }
+        @media (prefers-reduced-motion: reduce) {
+          .admin-stat-card { animation: none; transition: none; }
+          .admin-stat-card:hover, .admin-stat-card:focus-visible { transform: none; }
+        }
         @keyframes popIn {
           0% { transform: scale(0.9); opacity: 0; }
           50% { transform: scale(1.05); }
@@ -2091,7 +2138,7 @@ const handleBatchGenerateSchedules = async () => {
           gap: '16px',
           marginBottom: '24px',
         }} className="stats-grid">
-          <div style={{ background: 'white', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)', borderLeft: '4px solid #3b82f6' }}>
+          <div className="admin-stat-card" role="button" tabIndex={0} aria-label={`Total users: ${stats.totalUsers || 0}. Open user management`} onClick={() => activateAdminStat('users')} onKeyDown={(event) => handleAdminStatKeyDown(event, 'users')} style={{ background: 'white', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)', borderLeft: '4px solid #3b82f6' }}>
             <div style={{ width: '48px', height: '48px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#dbeafe', color: '#3b82f6' }}>
               <Users size={24} />
             </div>
@@ -2100,7 +2147,7 @@ const handleBatchGenerateSchedules = async () => {
               <span style={{ fontSize: '14px', color: '#64748b' }}>Total Users</span>
             </div>
           </div>
-          <div style={{ background: 'white', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)', borderLeft: '4px solid #22c55e' }}>
+          <div className="admin-stat-card" role="button" tabIndex={0} aria-label={`Courses: ${stats.totalCourses || 0}. Open courses`} onClick={() => activateAdminStat('courses')} onKeyDown={(event) => handleAdminStatKeyDown(event, 'courses')} style={{ background: 'white', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)', borderLeft: '4px solid #22c55e' }}>
             <div style={{ width: '48px', height: '48px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#dcfce7', color: '#22c55e' }}>
               <BookOpen size={24} />
             </div>
@@ -2109,7 +2156,7 @@ const handleBatchGenerateSchedules = async () => {
               <span style={{ fontSize: '14px', color: '#64748b' }}>Courses</span>
             </div>
           </div>
-          <div style={{ background: 'white', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)', borderLeft: '4px solid #f59e0b' }}>
+          <div className="admin-stat-card" role="button" tabIndex={0} aria-label={`Pending payments: ${stats.pendingPayments || 0}. Open pending transactions`} onClick={() => activateAdminStat('payments', 'PENDING')} onKeyDown={(event) => handleAdminStatKeyDown(event, 'payments', 'PENDING')} style={{ background: 'white', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)', borderLeft: '4px solid #f59e0b' }}>
             <div style={{ width: '48px', height: '48px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fef3c7', color: '#f59e0b' }}>
               <DollarSign size={24} />
             </div>
@@ -2118,7 +2165,7 @@ const handleBatchGenerateSchedules = async () => {
               <span style={{ fontSize: '14px', color: '#64748b' }}>Pending Payments</span>
             </div>
           </div>
-          <div style={{ background: 'white', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)', borderLeft: '4px solid #ef4444' }}>
+          <div className="admin-stat-card" role="button" tabIndex={0} aria-label={`Flagged exams: ${stats.flaggedExams || 0}. Open proctoring`} onClick={() => activateAdminStat('proctoring')} onKeyDown={(event) => handleAdminStatKeyDown(event, 'proctoring')} style={{ background: 'white', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1)', borderLeft: '4px solid #ef4444' }}>
             <div style={{ width: '48px', height: '48px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fee2e2', color: '#ef4444' }}>
               <AlertTriangle size={24} />
             </div>

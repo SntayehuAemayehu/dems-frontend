@@ -32,6 +32,42 @@ export const markAsRead = createAsyncThunk(
   }
 );
 
+export const markAllAsRead = createAsyncThunk(
+  'notifications/markAllAsRead',
+  async (_, { rejectWithValue }) => {
+    try {
+      await api.post('/notifications/mark-all-read/');
+      return true;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to mark notifications as read');
+    }
+  }
+);
+
+export const deleteNotification = createAsyncThunk(
+  'notifications/deleteNotification',
+  async (notificationId, { rejectWithValue }) => {
+    try {
+      await api.delete(`/notifications/${notificationId}/`);
+      return notificationId;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.error || 'Failed to delete notification');
+    }
+  }
+);
+
+export const deleteAllNotifications = createAsyncThunk(
+  'notifications/deleteAllNotifications',
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await api.delete('/notifications/clear-all/');
+      return response.data.deleted_count;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.error || 'Failed to delete notifications');
+    }
+  }
+);
+
 export const fetchUnreadCount = createAsyncThunk(
   'notifications/fetchUnreadCount',
   async (_, { rejectWithValue }) => {
@@ -85,11 +121,30 @@ const notificationSlice = createSlice({
         const notificationId = action.payload;
         if (notificationId) {
           const notification = state.notifications.find(n => n && n.id === notificationId);
-          if (notification) {
+          if (notification && !notification.is_read) {
             notification.is_read = true;
             state.unreadCount = Math.max(0, (state.unreadCount || 0) - 1);
           }
         }
+      })
+      .addCase(markAllAsRead.fulfilled, (state) => {
+        state.notifications.forEach((notification) => {
+          notification.is_read = true;
+        });
+        state.unreadCount = 0;
+      })
+      .addCase(deleteNotification.fulfilled, (state, action) => {
+        const notification = state.notifications.find((item) => item?.id === action.payload);
+        if (notification && !notification.is_read) {
+          state.unreadCount = Math.max(0, (state.unreadCount || 0) - 1);
+        }
+        state.notifications = state.notifications.filter((item) => item?.id !== action.payload);
+      })
+      .addCase(deleteAllNotifications.fulfilled, (state) => {
+        state.notifications = state.notifications.filter(
+          (notification) => notification?.notification_type === 'CHAT_MESSAGE'
+        );
+        state.unreadCount = 0;
       })
       .addCase(fetchUnreadCount.fulfilled, (state, action) => {
         state.unreadCount = typeof action.payload === 'number' ? action.payload : 0;

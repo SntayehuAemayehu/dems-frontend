@@ -465,6 +465,18 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
     setFilteredPayments(filtered);
   };
 
+  const activateFinanceStat = (status) => {
+    setFilterStatus(status);
+    filterData(searchTerm, status);
+  };
+
+  const handleFinanceStatKeyDown = (event, status) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activateFinanceStat(status);
+    }
+  };
+
   // ============ STATUS BADGE ============
   const getStatusBadge = (status, isRolledBack = false) => {
     if (isRolledBack) {
@@ -924,6 +936,11 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
         
         {/* Total Payments Card */}
         <div 
+          role="button"
+          tabIndex={0}
+          aria-label={`Total payments: ${stats.total}. Show all payments`}
+          onClick={() => activateFinanceStat('all')}
+          onKeyDown={(event) => handleFinanceStatKeyDown(event, 'all')}
           style={{ 
             background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', 
             boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)', 
@@ -944,7 +961,11 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
         {/* Pending Card */}
         <div 
-          onClick={() => { setFilterStatus('PENDING'); filterData(searchTerm, 'PENDING'); }}
+          role="button"
+          tabIndex={0}
+          aria-label={`Pending payments: ${stats.pending}. Show pending payments`}
+          onClick={() => activateFinanceStat('PENDING')}
+          onKeyDown={(event) => handleFinanceStatKeyDown(event, 'PENDING')}
           style={{ 
             background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', 
             boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)', 
@@ -965,7 +986,11 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
         {/* Verified Card */}
         <div 
-          onClick={() => { setFilterStatus('VERIFIED'); filterData(searchTerm, 'VERIFIED'); }}
+          role="button"
+          tabIndex={0}
+          aria-label={`Verified payments: ${stats.verified}. Show verified payments`}
+          onClick={() => activateFinanceStat('VERIFIED')}
+          onKeyDown={(event) => handleFinanceStatKeyDown(event, 'VERIFIED')}
           style={{ 
             background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', 
             boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)', 
@@ -986,7 +1011,11 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
         {/* Rejected Card */}
         <div 
-          onClick={() => { setFilterStatus('REJECTED'); filterData(searchTerm, 'REJECTED'); }}
+          role="button"
+          tabIndex={0}
+          aria-label={`Rejected payments: ${stats.rejected}. Show rejected payments`}
+          onClick={() => activateFinanceStat('REJECTED')}
+          onKeyDown={(event) => handleFinanceStatKeyDown(event, 'REJECTED')}
           style={{ 
             background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', 
             boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)', 
@@ -1007,7 +1036,11 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
         {/* Rolled Back Card */}
         <div 
-          onClick={() => { setFilterStatus('ROLLED_BACK'); filterData(searchTerm, 'ROLLED_BACK'); }}
+          role="button"
+          tabIndex={0}
+          aria-label={`Rolled back payments: ${stats.rolledback}. Show rolled back payments`}
+          onClick={() => activateFinanceStat('ROLLED_BACK')}
+          onKeyDown={(event) => handleFinanceStatKeyDown(event, 'ROLLED_BACK')}
           style={{ 
             background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', 
             boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)', 

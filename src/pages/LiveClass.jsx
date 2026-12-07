@@ -8,7 +8,7 @@ import {
     PhoneOff, Play, Send, Square, Users, Video, VideoOff, Wifi, WifiOff,
     X
 } from 'lucide-react';
-import { getWebSocketUrl } from '../api/api';
+import api, { getWebSocketUrl } from '../api/api';
 import { saveAttendanceSession, saveClassRecording } from '../utils/liveClassStorage';
 
 const formatTime = (date) => new Intl.DateTimeFormat(undefined, {
@@ -59,6 +59,8 @@ const LiveClass = () => {
     const recordedAudioTrackIdsRef = useRef(new Set());
     const remoteAudioElementsRef = useRef(new Map());
     const sessionRef = useRef(null);
+    const startLiveRequestRef = useRef(null);
+    const leavingRef = useRef(false);
     const connectionAttemptsRef = useRef(0);
     const currentUserId = String(user?.id ?? '');
     const className = `Course ${courseId}`;
@@ -420,7 +422,17 @@ const LiveClass = () => {
                     }
                 }, 1000);
 
-                if (isTeacher && !sessionRef.current) {
+                if (isTeacher && !leavingRef.current) {
+                    startLiveRequestRef.current = api.post(`/courses/${courseId}/start-live/`).catch((startError) => {
+                        console.error('Could not notify students that the live class started:', startError);
+                        toast.error(
+                            startError.response?.data?.error
+                            || 'The class is connected, but students could not be notified.',
+                        );
+                    });
+                }
+
+                if (isTeacher && !leavingRef.current && !sessionRef.current) {
                     const startedAt = new Date();
                     sessionRef.current = {
                         id: `${courseId}-${startedAt.getTime()}-${currentUserId}`,
@@ -729,9 +741,22 @@ const LiveClass = () => {
         });
     };
 
-    const leaveClass = () => {
+    const leaveClass = async () => {
+        leavingRef.current = true;
         if (isRecording) stopRecording();
         saveSession({ endedAt: new Date().toISOString() });
+        if (isTeacher) {
+            try {
+                if (startLiveRequestRef.current) await startLiveRequestRef.current;
+                await api.post(`/courses/${courseId}/end-live/`);
+            } catch (endError) {
+                console.error('Could not mark the live class as ended:', endError);
+                toast.error(
+                    endError.response?.data?.error
+                    || 'You left the class, but it could not be marked as ended.',
+                );
+            }
+        }
         cleanup();
         navigate('/live-classes');
     };
@@ -873,8 +898,10 @@ const LiveClass = () => {
 
 
     return (
-        <main style={styles.page}>
+        <main className="live-class-page" style={styles.page}>
             <style>{`
+                .live-class-header { backdrop-filter: blur(18px); background:rgba(15,23,42,.78); }
+                .live-class-content { scrollbar-gutter:stable; }
                 .live-chat-heading { display:flex; align-items:center; gap:10px; }
                 .live-chat-heading > div { display:flex; flex-direction:column; gap:3px; }
                 .live-chat-heading strong { color:#f8fafc; font-size:14px; }
@@ -889,35 +916,63 @@ const LiveClass = () => {
                 .live-chat-form input:focus { border-color:#60a5fa; }
                 .live-chat-form button { width:40px; border:0; border-radius:8px; background:#2563eb; color:white; display:grid; place-items:center; cursor:pointer; }
                 .live-chat-form button:disabled { background:#334155; color:#64748b; cursor:not-allowed; }
+                .live-class-chat { z-index:15; border:1px solid rgba(148,163,184,.2); border-radius:20px 0 0 20px; background:linear-gradient(165deg,rgba(17,24,39,.98),rgba(8,15,30,.98)); backdrop-filter:blur(20px); }
+                .live-class-chat .live-chat-form input { min-height:44px; box-sizing:border-box; }
+                .live-class-chat .live-chat-form button { width:44px; min-width:44px; min-height:44px; }
                 .live-class-stage-layout { display:grid; grid-template-columns:minmax(0, 1fr) 220px; gap:14px; height:100%; min-height:0; }
                 .live-class-main-view { min-width:0; min-height:0; }
                 .live-class-side-strip { display:flex; flex-direction:column; gap:10px; min-width:0; min-height:0; overflow-y:auto; }
+                .live-class-tile-main { transition:border-color 180ms ease, box-shadow 180ms ease; }
+                .live-class-tile-main:hover { border-color:rgba(96,165,250,.55) !important; box-shadow:0 24px 70px rgba(2,6,23,.4); }
+                .live-class-controls { flex-shrink:0; z-index:10; }
+                .live-class-control-group { scrollbar-width:thin; scrollbar-color:#475569 transparent; }
                 @media(max-width:700px) {
-                    .live-class-controls { flex-direction:column; align-items:stretch !important; }
-                    .live-class-control-group { justify-content:center; }
-                    .live-class-controls > button { justify-content:center; }
-                    .live-class-chat { width:min(100%, 380px); }
+                    .live-class-page { height:100vh !important; height:100dvh !important; min-height:0 !important; }
+                    .live-class-header { align-items:flex-start !important; padding:calc(10px + env(safe-area-inset-top)) 12px 10px !important; gap:8px !important; }
+                    .live-class-header h1 { max-width:52vw; overflow:hidden; font-size:clamp(14px,4vw,18px) !important; text-overflow:ellipsis; white-space:nowrap; }
+                    .live-class-connection-state { display:none; }
+                    .live-class-content { padding:10px !important; margin-right:0 !important; }
                     .live-class-content-chat { margin-right:0 !important; }
-                    .live-class-stage-layout { grid-template-columns:minmax(0, 1fr); grid-template-rows:minmax(200px, 1fr) 120px; }
-                    .live-class-side-strip { flex-direction:row; overflow-x:auto; overflow-y:hidden; }
+                    .live-class-stage-layout { height:100%; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 88px; gap:8px; }
+                    .live-class-main-view { min-height:0; }
+                    .live-class-tile-main { height:100% !important; min-height:0 !important; max-height:none !important; border-radius:18px !important; }
+                    .live-class-side-strip { flex-direction:row; gap:8px; overflow-x:auto; overflow-y:hidden; }
+                    .live-class-tile-small { width:124px !important; min-width:124px; height:82px !important; min-height:82px !important; max-height:82px !important; border-radius:12px !important; }
+                    .live-class-controls { flex-direction:row !important; align-items:center !important; padding:8px 10px calc(8px + env(safe-area-inset-bottom)) !important; gap:8px !important; }
+                    .live-class-control-group { flex:1; min-width:0; flex-wrap:nowrap !important; justify-content:flex-start !important; overflow-x:auto; overflow-y:hidden; gap:6px !important; }
+                    .live-class-control-group > button { flex-shrink:0; min-height:44px; white-space:nowrap; }
+                    .live-class-controls > button { flex-shrink:0; min-height:44px; justify-content:center; padding:9px 11px !important; }
+                    .live-class-chat { position:fixed !important; top:auto !important; right:8px !important; bottom:calc(78px + env(safe-area-inset-bottom)) !important; left:8px !important; width:auto !important; height:min(64dvh,560px) !important; max-height:calc(100dvh - 130px) !important; border:1px solid rgba(148,163,184,.28) !important; border-radius:18px !important; box-shadow:0 24px 70px rgba(0,0,0,.55) !important; }
+                    .live-class-chat .live-chat-heading strong { font-size:15px; }
+                    .live-class-chat .live-chat-form { padding:10px; padding-bottom:calc(10px + env(safe-area-inset-bottom)); }
+                    .live-class-chat .live-chat-message { max-width:92%; }
+                    .live-class-chat .live-chat-form input { font-size:16px; }
                 }
-                @media(max-width:700px) {
-                    .live-class-tile-small { width:160px !important; min-width:160px; height:110px; min-height:110px !important; }
+                @media(max-width:420px) {
+                    .live-class-header { padding-left:9px !important; padding-right:9px !important; }
+                    .live-class-header-status { gap:5px !important; }
+                    .live-class-count-badge { margin-left:2px !important; padding:6px 8px !important; }
+                    .live-class-content { padding:8px !important; }
+                    .live-class-controls { padding-left:7px !important; padding-right:7px !important; }
+                    .live-class-control-group > button { padding:9px !important; }
+                    .live-class-control-group > button span { font-size:11px; }
                 }
             `}</style>
-            <header style={styles.header}>
+            <header className="live-class-header" style={styles.header}>
                 <div>
                     <div style={styles.liveLabel}><span style={styles.liveDot} /> LIVE CLASS</div>
                     <h1 style={styles.title}>{className}</h1>
                 </div>
-                <div style={styles.headerStatus}>
+                <div className="live-class-header-status" style={styles.headerStatus}>
                     {isConnected ? <Wifi size={16} color="#4ade80" /> : <WifiOff size={16} color="#f87171" />}
-                    {isConnecting ? 'Connecting…' : isConnected ? 'Connected' : 'Disconnected'}
-                    <span style={styles.countBadge}><Users size={15} /> {participants.length + 1}</span>
+                    <span className="live-class-connection-state">
+                        {isConnecting ? 'Connecting…' : isConnected ? 'Connected' : 'Disconnected'}
+                    </span>
+                    <span className="live-class-count-badge" style={styles.countBadge}><Users size={15} /> {participants.length + 1}</span>
                 </div>
             </header>
 
-            <section className={showChat ? 'live-class-content-chat' : ''} style={{ ...styles.content, marginRight: showChat ? 344 : 0 }}>
+            <section className={`live-class-content ${showChat ? 'live-class-content-chat' : ''}`} style={{ ...styles.content, marginRight: showChat ? 360 : 0 }}>
                 {isConnecting && <div style={styles.connecting}>Connecting to your class…</div>}
                 <div className="live-class-stage-layout">
                     <div className="live-class-main-view">
@@ -935,30 +990,30 @@ const LiveClass = () => {
             <footer className="live-class-controls" style={styles.controls}>
                 <div className="live-class-control-group" style={styles.controlGroup}>
                     {audioPlaybackBlocked && (
-                        <button style={styles.controlButton} onClick={enableRemoteAudio}>
+                        <button style={styles.controlButton} onClick={enableRemoteAudio} title="Enable class audio" aria-label="Enable class audio">
                             Enable class audio
                         </button>
                     )}
-                    <button style={{ ...styles.controlButton, ...(isMuted ? styles.controlActive : {}) }} onClick={() => toggleTrack('audio')} title={isMuted ? 'Turn microphone on' : 'Mute microphone'}>
+                    <button style={{ ...styles.controlButton, ...(isMuted ? styles.controlActive : {}) }} onClick={() => toggleTrack('audio')} title={isMuted ? 'Turn microphone on' : 'Mute microphone'} aria-label={isMuted ? 'Turn microphone on' : 'Mute microphone'}>
                         {isMuted ? <MicOff /> : <Mic />}<span>{isMuted ? 'Unmute' : 'Mute'}</span>
                     </button>
-                    <button style={{ ...styles.controlButton, ...(isVideoOff ? styles.controlActive : {}) }} onClick={() => toggleTrack('video')} title={isVideoOff ? 'Turn camera on' : 'Turn camera off'}>
+                    <button style={{ ...styles.controlButton, ...(isVideoOff ? styles.controlActive : {}) }} onClick={() => toggleTrack('video')} title={isVideoOff ? 'Turn camera on' : 'Turn camera off'} aria-label={isVideoOff ? 'Turn camera on' : 'Turn camera off'}>
                         {isVideoOff ? <VideoOff /> : <Video />}<span>{isVideoOff ? 'Start video' : 'Stop video'}</span>
                     </button>
                     {isTeacher && <>
-                        <button style={{ ...styles.controlButton, ...(isScreenSharing ? styles.controlActive : {}) }} onClick={toggleScreenShare}>
+                        <button style={{ ...styles.controlButton, ...(isScreenSharing ? styles.controlActive : {}) }} onClick={toggleScreenShare} title={isScreenSharing ? 'Stop sharing' : 'Share screen'} aria-label={isScreenSharing ? 'Stop screen sharing' : 'Share screen'}>
                             <Monitor /><span>{isScreenSharing ? 'Stop sharing' : 'Share screen'}</span>
                         </button>
-                        <button style={{ ...styles.controlButton, ...(isRecording ? styles.recordingButton : {}) }} onClick={isRecording ? stopRecording : startRecording}>
+                        <button style={{ ...styles.controlButton, ...(isRecording ? styles.recordingButton : {}) }} onClick={isRecording ? stopRecording : startRecording} title={isRecording ? 'Stop recording' : 'Record class'} aria-label={isRecording ? 'Stop recording' : 'Record class'}>
                             {isRecording ? <Square /> : <Play />}<span>{isRecording ? 'Stop recording' : 'Record class'}</span>
                         </button>
                     </>}
-                    {!isTeacher && <button style={{ ...styles.controlButton, ...(isHandRaised ? styles.handActive : {}) }} onClick={toggleHand}>
+                    {!isTeacher && <button style={{ ...styles.controlButton, ...(isHandRaised ? styles.handActive : {}) }} onClick={toggleHand} title={isHandRaised ? 'Lower hand' : 'Raise hand'} aria-label={isHandRaised ? 'Lower hand' : 'Raise hand'}>
                         {isHandRaised ? <HandMetal /> : <Hand />}<span>{isHandRaised ? 'Lower hand' : 'Raise hand'}</span>
                     </button>}
-                    <button style={styles.endButton} onClick={leaveClass}><PhoneOff /><span>Leave class</span></button>
+                    <button style={styles.endButton} onClick={leaveClass} title="Leave live class" aria-label="Leave live class"><PhoneOff /><span>Leave class</span></button>
                 </div>
-                <button style={styles.chatToggle} onClick={() => setShowChat((value) => !value)}>
+                <button style={styles.chatToggle} onClick={() => setShowChat((value) => !value)} aria-label={showChat ? 'Close class chat' : 'Open class chat'} aria-expanded={showChat}>
                     <MessageSquare /> Chat {messages.length > 0 && <span style={styles.unreadBadge}>{messages.length}</span>}
                 </button>
             </footer>
@@ -966,7 +1021,7 @@ const LiveClass = () => {
             {showChat && <aside className="live-class-chat" style={styles.chatPanel}>
                 <div style={styles.chatHeader}>
                     <div className="live-chat-heading"><MessageSquare size={18} /><div><strong>Class chat</strong><small>{participants.length + 1} participants</small></div></div>
-                    <button onClick={() => setShowChat(false)} style={styles.closeChat}><X size={18} /></button>
+                    <button type="button" onClick={() => setShowChat(false)} style={styles.closeChat} aria-label="Close class chat"><X size={18} /></button>
                 </div>
                 <div style={styles.messageList}>
                     {messages.length === 0
@@ -984,7 +1039,7 @@ const LiveClass = () => {
                     <div ref={messagesEndRef} />
                 </div>
                 <form onSubmit={sendMessage} className="live-chat-form" style={styles.chatForm}>
-                    <input value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={1000} placeholder="Message everyone…" disabled={!isConnected} />
+                    <input value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={1000} placeholder="Message everyone…" aria-label="Message everyone in class" disabled={!isConnected} />
                     <button type="submit" disabled={!isConnected || !chatInput.trim()} aria-label="Send message"><Send size={17} /></button>
                 </form>
             </aside>}
@@ -993,18 +1048,18 @@ const LiveClass = () => {
 };
 
 const styles = {
-    page: { height: '100vh', minHeight: 540, display: 'flex', flexDirection: 'column', background: '#0b1120', color: '#f8fafc', overflow: 'hidden', fontFamily: 'Inter, system-ui, sans-serif', position: 'relative' },
-    header: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 24px', borderBottom: '1px solid #1e293b', gap: 16 },
-    liveLabel: { display: 'flex', alignItems: 'center', gap: 7, color: '#fda4af', fontSize: 11, letterSpacing: 1.4, fontWeight: 700 },
+    page: { height: '100dvh', minHeight: 0, display: 'flex', flexDirection: 'column', background: 'radial-gradient(ellipse at 18% 0%, #172554 0%, #0b1120 42%, #060a14 100%)', color: '#f8fafc', overflow: 'hidden', fontFamily: 'Inter, system-ui, sans-serif', position: 'relative' },
+    header: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'calc(12px + env(safe-area-inset-top)) 24px 12px', borderBottom: '1px solid rgba(148,163,184,.16)', background: 'linear-gradient(110deg, rgba(15,23,42,.94), rgba(30,41,59,.72))', gap: 16, flexShrink: 0 },
+    liveLabel: { display: 'flex', alignItems: 'center', gap: 7, color: '#fda4af', fontSize: 11, letterSpacing: 1.4, fontWeight: 800 },
     liveDot: { width: 8, height: 8, background: '#f43f5e', borderRadius: '50%', boxShadow: '0 0 12px #f43f5e' },
-    title: { fontSize: 18, margin: '5px 0 0', fontWeight: 650 },
+    title: { fontSize: 'clamp(16px, 2vw, 22px)', margin: '5px 0 0', fontWeight: 700, letterSpacing: '-.02em' },
     headerStatus: { display: 'flex', alignItems: 'center', gap: 8, color: '#cbd5e1', fontSize: 13 },
     countBadge: { display: 'flex', alignItems: 'center', gap: 6, background: '#1e293b', borderRadius: 18, padding: '7px 10px', marginLeft: 8 },
-    content: { flex: 1, minHeight: 0, overflowY: 'auto', padding: 20, transition: 'margin 180ms ease' },
+    content: { flex: 1, minHeight: 0, overflowY: 'auto', padding: 18, transition: 'margin 180ms ease' },
     connecting: { textAlign: 'center', color: '#94a3b8', padding: '8px 0 15px', fontSize: 13 },
-    videoTile: { position: 'relative', minHeight: 120, borderRadius: 12, overflow: 'hidden', background: '#172033', border: '1px solid #293449', flexShrink: 0 },
-    mainVideoTile: { height: '100%', minHeight: 320, maxHeight: 'calc(100vh - 220px)' },
-    sideVideoTile: { aspectRatio: '4 / 3', maxHeight: 180, minHeight: 120 },
+    videoTile: { position: 'relative', minHeight: 120, borderRadius: 18, overflow: 'hidden', background: 'linear-gradient(145deg, #172033, #0b1220)', border: '1px solid rgba(148,163,184,.18)', boxShadow: '0 18px 50px rgba(2,6,23,.32)', flexShrink: 0 },
+    mainVideoTile: { height: '100%', minHeight: 280, maxHeight: 'calc(100dvh - 210px)' },
+    sideVideoTile: { aspectRatio: '4 / 3', maxHeight: 180, minHeight: 112 },
     video: { width: '100%', height: '100%', objectFit: 'cover', background: '#080d18' },
     tileFooter: { position: 'absolute', bottom: 10, left: 10, right: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'white', background: 'rgba(2, 6, 23, .72)', padding: '7px 10px', borderRadius: 7, fontSize: 13 },
     mainTileFooter: { fontSize: 14 },
@@ -1013,24 +1068,24 @@ const styles = {
     avatar: { width: 58, height: 58, display: 'grid', placeItems: 'center', borderRadius: '50%', background: '#253550', fontSize: 22, color: '#dbeafe' },
     removeButton: { background: '#7f1d1d', border: 0, color: 'white', borderRadius: 6, width: 27, height: 27, display: 'grid', placeItems: 'center', cursor: 'pointer' },
     handNotice: { position: 'fixed', bottom: 100, left: 20, display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', background: '#422006', color: '#fde68a', borderRadius: 9, fontSize: 13 },
-    controls: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', background: '#111827', borderTop: '1px solid #253044', gap: 12 },
-    controlGroup: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-    controlButton: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderRadius: 9, background: '#263247', color: 'white', border: 0, cursor: 'pointer', fontSize: 12 },
+    controls: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 18px calc(10px + env(safe-area-inset-bottom))', background: 'rgba(15,23,42,.94)', borderTop: '1px solid rgba(148,163,184,.18)', boxShadow: '0 -12px 35px rgba(2,6,23,.24)', gap: 12, backdropFilter: 'blur(18px)' },
+    controlGroup: { display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' },
+    controlButton: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', borderRadius: 12, background: 'linear-gradient(145deg, #29364d, #1d293b)', color: 'white', border: '1px solid rgba(148,163,184,.14)', cursor: 'pointer', fontSize: 12, fontWeight: 650, boxShadow: '0 5px 14px rgba(2,6,23,.18)' },
     controlActive: { background: '#7f1d1d' },
     recordingButton: { background: '#b91c1c' },
     handActive: { background: '#92400e' },
-    endButton: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 9, background: '#dc2626', color: 'white', border: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600 },
-    chatToggle: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 9, background: '#263247', color: 'white', border: 0, cursor: 'pointer', fontSize: 13, position: 'relative' },
+    endButton: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 12, background: 'linear-gradient(135deg, #ef4444, #b91c1c)', color: 'white', border: '1px solid rgba(254,202,202,.22)', cursor: 'pointer', fontSize: 12, fontWeight: 700, boxShadow: '0 7px 18px rgba(220,38,38,.22)' },
+    chatToggle: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 12, background: 'linear-gradient(135deg, #2563eb, #4f46e5)', color: 'white', border: '1px solid rgba(191,219,254,.2)', cursor: 'pointer', fontSize: 13, fontWeight: 700, position: 'relative', boxShadow: '0 7px 18px rgba(37,99,235,.22)' },
     unreadBadge: { background: '#ef4444', borderRadius: 12, padding: '2px 6px', fontSize: 10 },
-    chatPanel: { position: 'absolute', top: 0, right: 0, bottom: 0, width: 344, display: 'flex', flexDirection: 'column', background: '#111827', borderLeft: '1px solid #263247', boxShadow: '-12px 0 30px rgba(0,0,0,.25)' },
-    chatHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottom: '1px solid #263247' },
+    chatPanel: { position: 'absolute', top: 0, right: 0, bottom: 0, width: 360, display: 'flex', flexDirection: 'column', background: 'linear-gradient(165deg, rgba(17,24,39,.98), rgba(8,15,30,.98))', borderLeft: '1px solid rgba(148,163,184,.2)', boxShadow: '-16px 0 48px rgba(0,0,0,.32)' },
+    chatHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottom: '1px solid rgba(148,163,184,.14)', flexShrink: 0 },
     closeChat: { background: 'transparent', border: 0, color: '#94a3b8', cursor: 'pointer' },
     messageList: { flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12, padding: 14 },
     emptyChat: { margin: 'auto', textAlign: 'center', color: '#64748b', fontSize: 13 },
     messageRow: { display: 'flex' },
-    messageBubble: { maxWidth: '84%', background: '#1e293b', padding: '9px 11px', borderRadius: 10, color: '#e2e8f0' },
-    ownMessage: { background: '#1d4ed8', color: 'white' },
-    chatForm: { display: 'flex', gap: 8, padding: 12, borderTop: '1px solid #263247' },
+    messageBubble: { maxWidth: '84%', background: 'linear-gradient(145deg, #1e293b, #172033)', padding: '10px 12px', borderRadius: 14, color: '#e2e8f0', border: '1px solid rgba(148,163,184,.1)', boxShadow: '0 5px 16px rgba(2,6,23,.16)' },
+    ownMessage: { background: 'linear-gradient(135deg, #2563eb, #4f46e5)', color: 'white', borderColor: 'rgba(191,219,254,.14)' },
+    chatForm: { display: 'flex', gap: 8, padding: 12, borderTop: '1px solid rgba(148,163,184,.14)', flexShrink: 0 },
     errorPage: { minHeight: '100vh', background: '#0b1120', color: 'white', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center' },
     primaryButton: { padding: '10px 16px', background: '#2563eb', color: 'white', border: 0, borderRadius: 8, cursor: 'pointer' },
     secondaryButton: { padding: '10px 16px', background: 'transparent', color: 'white', border: '1px solid #475569', borderRadius: 8, cursor: 'pointer' }

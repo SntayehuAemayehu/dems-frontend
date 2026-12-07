@@ -312,9 +312,18 @@ const Header = ({ isDarkMode: propDarkMode, toggleDarkMode: propToggleDarkMode }
         .mh-m-cta { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px; position:relative; }
         .mh-m-cta .mh-btn { justify-content:center; padding:15px 18px; border-radius:16px; }
 
+        .mh-mobile-auth-link { display:none; }
         @media (max-width:860px) {
           .mh-nav, .mh-desktop { display:none !important; }
+          .mh-inner { gap:4px; }
+          .mh-nav { display:flex !important; flex:1; justify-content:space-around; gap:0; min-width:0; }
+          .mh-link { gap:0; padding:8px 3px; font-size:clamp(10px,3.2vw,12px); }
+          .mh-link svg { display:none; }
+          .mh-mobile-auth-link { display:flex; }
+          .mh-actions { gap:4px; margin-left:0; }
+          .mh-icon-btn { width:36px; height:36px; }
           .mh-burger { display:grid; }
+          .mh-burger-guest { display:none !important; }
           .mh-hide-mobile { display:none !important; }
           .mh-header, .mh-header.scrolled { height:68px; }
           .mh-mobile { top:68px; }
@@ -349,6 +358,12 @@ const Header = ({ isDarkMode: propDarkMode, toggleDarkMode: propToggleDarkMode }
                 {link.name}
               </NavLink>
             ))}
+            {!isAuthenticated && (
+              <>
+                <Link to="/login" className="mh-link mh-mobile-auth-link">Login</Link>
+                <Link to="/register" className="mh-link mh-mobile-auth-link">Register</Link>
+              </>
+            )}
           </nav>
 
           {/* Actions */}
@@ -437,7 +452,7 @@ const Header = ({ isDarkMode: propDarkMode, toggleDarkMode: propToggleDarkMode }
             <button
               type="button"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="mh-icon-btn mh-burger"
+              className={`mh-icon-btn mh-burger ${!isAuthenticated ? 'mh-burger-guest' : ''}`}
               aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={isMenuOpen}
             >

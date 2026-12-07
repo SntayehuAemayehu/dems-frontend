@@ -4,10 +4,15 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Bell, X, CheckCheck, Filter, Loader2 } from 'lucide-react';
+import { Modal } from 'antd';
+import { Bell, X, CheckCheck, Loader2, Trash2 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import {
   fetchNotifications,
   markAsRead,
+  markAllAsRead,
+  deleteNotification,
+  deleteAllNotifications,
   fetchUnreadCount,
 } from '../../store/slices/notificationSlice';
 
@@ -70,6 +75,7 @@ const NotificationBell = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [filter, setFilter] = useState('all'); // all | unread | exams | payments
   const [markingAll, setMarkingAll] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
   const hasFetched = useRef(false);
   const bellRef = useRef(null);
 
@@ -108,7 +114,11 @@ const NotificationBell = () => {
   const handleMarkAsRead = useCallback(
     async (id) => {
       if (!id) return;
-      await dispatch(markAsRead(id));
+      try {
+        await dispatch(markAsRead(id)).unwrap();
+      } catch (error) {
+        toast.error(typeof error === 'string' ? error : 'Could not mark notification as read.');
+      }
     },
     [dispatch]
   );
@@ -116,13 +126,52 @@ const NotificationBell = () => {
   const handleMarkAllRead = async () => {
     setMarkingAll(true);
     try {
-      for (const n of notifications.filter((notification) => notification.notification_type !== 'CHAT_MESSAGE')) {
-        if (!n.is_read) await dispatch(markAsRead(n.id));
-      }
-      await dispatch(fetchUnreadCount());
+      await dispatch(markAllAsRead()).unwrap();
+      toast.success('All notifications marked as read');
+    } catch (error) {
+      toast.error(typeof error === 'string' ? error : 'Could not mark notifications as read.');
     } finally {
       setMarkingAll(false);
     }
+  };
+
+  const handleDeleteNotification = (notification) => {
+    Modal.confirm({
+      title: 'Delete notification?',
+      content: 'This will remove the notification from your account.',
+      okText: 'Delete',
+      okButtonProps: { danger: true },
+      cancelText: 'Cancel',
+      onOk: async () => {
+        try {
+          await dispatch(deleteNotification(notification.id)).unwrap();
+        } catch (error) {
+          toast.error(typeof error === 'string' ? error : 'Could not delete the notification.');
+          throw error;
+        }
+      },
+    });
+  };
+
+  const handleDeleteAll = () => {
+    Modal.confirm({
+      title: 'Delete all notifications?',
+      content: 'This permanently removes all notifications from your account.',
+      okText: 'Delete all',
+      okButtonProps: { danger: true },
+      cancelText: 'Cancel',
+      onOk: async () => {
+        setDeletingAll(true);
+        try {
+          await dispatch(deleteAllNotifications()).unwrap();
+        } catch (error) {
+          toast.error(typeof error === 'string' ? error : 'Could not delete notifications.');
+          throw error;
+        } finally {
+          setDeletingAll(false);
+        }
+      },
+    });
   };
 
   const toggleDropdown = () => {
@@ -253,7 +302,7 @@ const NotificationBell = () => {
                   {unreadCount > 0 ? `${unreadCount} unread` : 'You are all caught up'}
                 </p>
               </div>
-              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                 {unreadCount > 0 && (
                   <button
                     className="mark-all-btn"
@@ -277,6 +326,31 @@ const NotificationBell = () => {
                   >
                     {markingAll ? <Loader2 size={13} /> : <CheckCheck size={13} />}
                     {markingAll ? 'Marking...' : 'Mark all'}
+                  </button>
+                )}
+                {visibleNotifications.length > 0 && (
+                  <button
+                    className="mark-all-btn"
+                    onClick={handleDeleteAll}
+                    disabled={deletingAll}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#dc2626',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: deletingAll ? 'wait' : 'pointer',
+                      padding: '6px 8px',
+                      borderRadius: '6px',
+                      transition: 'all 0.2s',
+                    }}
+                    title="Delete all notifications"
+                  >
+                    {deletingAll ? <Loader2 size={13} /> : <Trash2 size={13} />}
+                    {deletingAll ? 'Deleting...' : 'Delete all'}
                   </button>
                 )}
                 <button
@@ -491,6 +565,29 @@ const NotificationBell = () => {
                             }}
                           />
                         )}
+                        <button
+                          type="button"
+                          aria-label={`Delete notification: ${notification.title || 'Notification'}`}
+                          title="Delete notification"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleDeleteNotification(notification);
+                          }}
+                          style={{
+                            display: 'grid',
+                            placeItems: 'center',
+                            width: 30,
+                            height: 30,
+                            flexShrink: 0,
+                            border: '1px solid #fecaca',
+                            borderRadius: 8,
+                            background: '#fff',
+                            color: '#dc2626',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
                       </div>
                     </div>
                   );
