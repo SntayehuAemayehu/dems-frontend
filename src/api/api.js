@@ -11,6 +11,17 @@ const api = axios.create({
     },
 });
 
+const isPendingStudentActivation = () => {
+    try {
+        const user = JSON.parse(localStorage.getItem('user') || 'null');
+        return String(user?.role || '').toUpperCase() === 'STUDENT'
+            && user?.student_profile?.is_enrolled === false;
+    } catch (error) {
+        console.error('Failed to read saved user status:', error);
+        return false;
+    }
+};
+
 export const getWebSocketUrl = (path, params = {}) => {
     // 1. Use the API_BASE_URL (your backend URL)
     const apiUrl = new URL(API_BASE_URL, window.location.origin);
@@ -194,7 +205,10 @@ api.interceptors.response.use(
         if (error.response?.status === 403) {
             const data = error.response?.data;
             
-            if (data?.status === 'LOCKED' || data?.is_locked === true || data?.has_access === false || data?.payment_required === true) {
+            if (
+                !isPendingStudentActivation()
+                && (data?.status === 'LOCKED' || data?.is_locked === true || data?.has_access === false || data?.payment_required === true)
+            ) {
                 // Show toast message
                 toast.error(`🔒 ${data?.message || 'Your account is locked. Please make payment.'}`);
                 

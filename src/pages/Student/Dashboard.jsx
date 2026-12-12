@@ -356,13 +356,15 @@ const checkAccessLock = useCallback(async () => {
     if (response.data && response.data.has_access === true) {
       setIsLocked(false);
       setLockMessage('');
-      return true;
+      return response.data.status === 'REGISTRATION_FLOW'
+        ? 'REGISTRATION_FLOW'
+        : true;
     }
     
     if (response.data && response.data.has_access === false) {
       if (response.data.status === 'REGISTRATION_FLOW') {
         setIsLocked(false);
-        return true;
+        return 'REGISTRATION_FLOW';
       }
       
       setIsLocked(true);
@@ -380,7 +382,12 @@ const checkAccessLock = useCallback(async () => {
     if (error.response && error.response.status === 403) {
       const data = error.response.data;
       
-      if (data && (data.status === 'REGISTRATION_FLOW' || data.is_locked === false)) {
+      if (data && data.status === 'REGISTRATION_FLOW') {
+        setIsLocked(false);
+        return 'REGISTRATION_FLOW';
+      }
+
+      if (data && data.is_locked === false) {
         setIsLocked(false);
         return true;
       }
@@ -404,11 +411,17 @@ const loadDashboardData = async () => {
   try {
     console.log('🔄 Loading dashboard data...');
     
-    const hasAccess = await checkAccessLock();
+    const accessStatus = await checkAccessLock();
     
-    if (!hasAccess) {
+    if (!accessStatus) {
       toast.error(`🔒 ${lockMessage}`);
       setRefreshing(false);
+      return;
+    }
+
+    if (accessStatus === 'REGISTRATION_FLOW') {
+      await fetchStudentProfile();
+      await fetchNotifications();
       return;
     }
     
@@ -1231,7 +1244,7 @@ const renderLockBanner = () => {
                       Your payment has been verified. Please upload your documents to activate your account.
                     </p>
                     <button
-                      onClick={() => setShowUploadModal(true)}
+                      onClick={() => navigate('/upload-documents')}
                       style={{
                         marginTop: '8px',
                         padding: '8px 20px',

@@ -38,7 +38,6 @@ const Payments = () => {
   const [loadingFee, setLoadingFee] = useState(false);
   const [paymentEligibility, setPaymentEligibility] = useState(null);
   const [semesterRegistration, setSemesterRegistration] = useState(null);
-  const [registeringSemester, setRegisteringSemester] = useState(false);
   
   // ✅ DYNAMIC BANK LIST - Loaded from backend
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -63,7 +62,7 @@ const Payments = () => {
   const [paymentMethodsList, setPaymentMethodsList] = useState([]);
 
   const refreshSemesterRegistration = async () => {
-    const { data } = await api.get('/accounts/semester-registration/');
+    const { data } = await api.get('/auth/semester-registration/');
     setSemesterRegistration(data);
     if (data.available) {
       setFormData((current) => ({
@@ -83,26 +82,6 @@ const Payments = () => {
       setPaymentEligibility(eligibility.data);
     }
     return data;
-  };
-
-  const registerForSemester = async () => {
-    setRegisteringSemester(true);
-    try {
-      const { data } = await api.post('/accounts/semester-registration/');
-      toast.success(
-        data.is_retake
-          ? `Registered to retake Year ${data.year_of_study}, Semester ${data.current_semester}.`
-          : 'Semester registration completed.',
-      );
-      await refreshSemesterRegistration();
-    } catch (error) {
-      toast.error(error.response?.data?.error || 'Could not complete semester registration.');
-      if (error.response?.data && typeof error.response.data.can_register === 'boolean') {
-        setSemesterRegistration(error.response.data);
-      }
-    } finally {
-      setRegisteringSemester(false);
-    }
   };
 
 useEffect(() => {
@@ -168,7 +147,7 @@ useEffect(() => {
 
            if (response.data.success) {
             clearPendingReference = true;
-            toast.success('✅ Chapa Payment Verified!');
+            toast.success('Chapa confirmed your payment. It is now awaiting Finance verification.');
             setShowUploadModal(false);
 
             // Refresh history and balance
@@ -628,7 +607,7 @@ const calculateStats = () => {
   return {
     total_payments: paymentsArray.length,
     total_amount: totalAmount.toFixed(2),
-    pending: verified === 0 ? 1 : pending, // <--- Shows 1 pending if nothing is verified
+    pending,
     verified,
     rejected,
   };
@@ -1168,15 +1147,10 @@ const renderBankSelection = () => {
             >
               Submit first-time documents
             </button>
-          ) : semesterRegistration.can_register ? (
-            <button
-              type="button"
-              onClick={registerForSemester}
-              disabled={registeringSemester}
-              style={{ padding: '10px 14px', border: 0, borderRadius: 9, background: '#059669', color: '#fff', fontWeight: 600, cursor: registeringSemester ? 'wait' : 'pointer', opacity: registeringSemester ? 0.65 : 1 }}
-            >
-              {registeringSemester ? 'Registering…' : 'Register for semester'}
-            </button>
+          ) : semesterRegistration.registered ? null : semesterRegistration.payment_status === 'VERIFIED' ? (
+            <p style={{ margin: 0, color: '#047857', fontWeight: 600 }}>
+              Your payment is verified. Please wait for the Registrar to complete your registration.
+            </p>
           ) : null}
         </section>
       )}

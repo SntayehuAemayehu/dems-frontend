@@ -786,6 +786,199 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
           from { transform: scaleY(0); transform-origin: bottom; }
           to { transform: scaleY(1); transform-origin: bottom; }
         }
+                 @keyframes financeStatEnter {
+                   from { opacity: 0; transform: translateY(24px) scale(.94); }
+                   72% { opacity: 1; transform: translateY(-4px) scale(1.01); }
+                   to { opacity: 1; transform: translateY(0) scale(1); }
+                 }
+                 @keyframes financeStatSheen {
+                   from { transform: translateX(-150%) skewX(-18deg); }
+                   to { transform: translateX(250%) skewX(-18deg); }
+                 }
+                 @keyframes financeStatGlow {
+                   0%, 100% { opacity: .35; transform: scale(.92); }
+                   50% { opacity: .7; transform: scale(1.08); }
+                 }
+                 @keyframes financeStatIconFloat {
+                   0%, 100% { transform: translateY(0); }
+                   50% { transform: translateY(-4px); }
+                 }
+                 @keyframes premiumHeaderEnter {
+                   from { opacity: 0; transform: translateY(-12px); }
+                   to { opacity: 1; transform: translateY(0); }
+                 }
+                 @keyframes premiumHeaderSweep {
+                   from { background-position: 0% 50%; }
+                   to { background-position: 200% 50%; }
+                 }
+                 .premium-dashboard-header {
+                   position: relative;
+                   isolation: isolate;
+                   display: flex;
+                   justify-content: space-between;
+                   align-items: center;
+                   gap: 20px;
+                   flex-wrap: wrap;
+                   margin-bottom: 28px;
+                   padding: 24px 28px;
+                   overflow: hidden;
+                   border: 1px solid rgba(255,255,255,.16);
+                   border-radius: 20px;
+                   background: linear-gradient(118deg, #0b1020 0%, #312e81 42%, #4f46e5 76%, #0891b2 125%);
+                   box-shadow: 0 18px 42px -20px rgba(49,46,129,.72), inset 0 1px 0 rgba(255,255,255,.12);
+                   animation: premiumHeaderEnter .6s cubic-bezier(.2,.8,.2,1) both;
+                 }
+                 .premium-dashboard-header::before {
+                   content: '';
+                   position: absolute;
+                   z-index: 0;
+                   top: 0;
+                   left: 0;
+                   right: 0;
+                   height: 2px;
+                   background: linear-gradient(90deg, #60a5fa, #a78bfa, #22d3ee, #60a5fa);
+                   background-size: 200% 100%;
+                   animation: premiumHeaderSweep 7s linear infinite;
+                 }
+                 .premium-dashboard-header::after {
+                   content: '';
+                   position: absolute;
+                   z-index: 0;
+                   width: 360px;
+                   height: 220px;
+                   right: 18%;
+                   top: -150px;
+                   border-radius: 50%;
+                   pointer-events: none;
+                   background: radial-gradient(ellipse, rgba(167,139,250,.25), transparent 70%);
+                 }
+                 .premium-dashboard-header-copy,
+                 .premium-dashboard-header-actions { position: relative; z-index: 1; }
+                 .premium-dashboard-header h1 {
+                   color: #fff !important;
+                   font-size: clamp(24px, 3vw, 32px) !important;
+                   letter-spacing: -.035em;
+                   text-shadow: 0 3px 18px rgba(15,23,42,.28);
+                 }
+                 .premium-dashboard-header .premium-dashboard-subtitle {
+                   color: rgba(239,246,255,.82) !important;
+                   margin-top: 7px !important;
+                   line-height: 1.5;
+                 }
+                 .premium-dashboard-header .premium-dashboard-warning {
+                   color: #fde68a !important;
+                 }
+                 .premium-dashboard-header-actions {
+                   display: flex;
+                   gap: 10px !important;
+                   flex-wrap: wrap;
+                 }
+                 .premium-dashboard-header-button {
+                   border: 1px solid rgba(255,255,255,.24) !important;
+                   border-radius: 11px !important;
+                   background: rgba(255,255,255,.11) !important;
+                   color: #fff !important;
+                   font-weight: 600;
+                   backdrop-filter: blur(12px);
+                   box-shadow: 0 6px 18px rgba(2,6,23,.16);
+                   transition: transform .22s ease, background .22s ease, box-shadow .22s ease !important;
+                 }
+                 .premium-dashboard-header-button:hover:not(:disabled) {
+                   transform: translateY(-3px) !important;
+                   background: rgba(255,255,255,.2) !important;
+                   box-shadow: 0 10px 24px rgba(2,6,23,.24) !important;
+                 }
+                 .premium-dashboard-header-button:active:not(:disabled) { transform: translateY(0) scale(.98) !important; }
+                 .premium-dashboard-header-button--highlight {
+                   border-color: rgba(196,181,253,.48) !important;
+                   background: linear-gradient(135deg, #7c3aed, #4f46e5 58%, #0891b2) !important;
+                   box-shadow: 0 8px 22px rgba(79,70,229,.36);
+                 }
+                 @media (max-width: 700px) {
+                   .premium-dashboard-header { align-items: flex-start; padding: 21px; }
+                   .premium-dashboard-header-actions { width: 100%; }
+                   .premium-dashboard-header-button { justify-content: center; flex: 1 1 auto; }
+                 }
+                 @media (prefers-reduced-motion: reduce) {
+                   .premium-dashboard-header, .premium-dashboard-header::before { animation: none !important; }
+                   .premium-dashboard-header-button { transition: none !important; }
+                   .premium-dashboard-header-button:hover:not(:disabled) { transform: none !important; }
+                 }
+                 .finance-stat-card {
+                   position: relative;
+                   overflow: hidden;
+                   isolation: isolate;
+                   animation: financeStatEnter .65s cubic-bezier(.2,.8,.2,1) both;
+                   transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease, border-color .35s ease !important;
+                   will-change: transform;
+                 }
+                 .finance-stat-card:nth-child(2) { animation-delay: 80ms; }
+                 .finance-stat-card:nth-child(3) { animation-delay: 160ms; }
+                 .finance-stat-card:nth-child(4) { animation-delay: 240ms; }
+                 .finance-stat-card:nth-child(5) { animation-delay: 320ms; }
+                 .finance-stat-card::before {
+                   content: '';
+                   position: absolute;
+                   z-index: 1;
+                   top: 0;
+                   bottom: 0;
+                   left: -45%;
+                   width: 38%;
+                   pointer-events: none;
+                   background: linear-gradient(90deg, transparent, rgba(255,255,255,.72), transparent);
+                   transform: translateX(-150%) skewX(-18deg);
+                 }
+                 .finance-stat-card::after {
+                   content: '';
+                   position: absolute;
+                   z-index: 0;
+                   width: 130px;
+                   height: 130px;
+                   right: -44px;
+                   top: -55px;
+                   border-radius: 50%;
+                   pointer-events: none;
+                   background: radial-gradient(circle, rgba(59,130,246,.13), transparent 70%);
+                   animation: financeStatGlow 4s ease-in-out infinite;
+                 }
+                 .finance-stat-card > * { position: relative; z-index: 2; }
+                 .finance-stat-card > div:first-child {
+                   animation: financeStatIconFloat 3s ease-in-out infinite;
+                   transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease;
+                 }
+                 .finance-stat-card > div:last-child > span:first-child {
+                   transition: color .25s ease, transform .25s ease;
+                 }
+                 .finance-stat-card:hover,
+                 .finance-stat-card:focus-visible {
+                   transform: translateY(-8px) scale(1.025) !important;
+                   box-shadow: 0 20px 36px -12px rgba(37,99,235,.3), 0 8px 18px -8px rgba(15,23,42,.16) !important;
+                   outline: none;
+                 }
+                 .finance-stat-card:hover::before,
+                 .finance-stat-card:focus-visible::before { animation: financeStatSheen .75s ease-out; }
+                 .finance-stat-card:hover > div:first-child,
+                 .finance-stat-card:focus-visible > div:first-child {
+                   transform: translateY(-3px) rotate(-5deg) scale(1.08);
+                   box-shadow: 0 8px 16px rgba(37,99,235,.18);
+                 }
+                 .finance-stat-card:hover > div:last-child > span:first-child,
+                 .finance-stat-card:focus-visible > div:last-child > span:first-child {
+                   color: #2563eb !important;
+                   transform: scale(1.08);
+                   transform-origin: left center;
+                 }
+                 .finance-total-stats {
+                   animation: financeStatEnter .7s cubic-bezier(.2,.8,.2,1) .38s both;
+                 }
+                 @media (prefers-reduced-motion: reduce) {
+                   .finance-stat-card, .finance-stat-card::after, .finance-stat-card > div:first-child, .finance-total-stats {
+                     animation: none !important;
+                     transition: none !important;
+                   }
+                   .finance-stat-card:hover, .finance-stat-card:focus-visible { transform: none !important; }
+                   .finance-stat-card:hover::before, .finance-stat-card:focus-visible::before { animation: none !important; }
+                 }
                  .premium-blue-card {
           background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
           position: relative;
@@ -830,25 +1023,18 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
       `}</style>
 
       {/* HEADER */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: '32px',
-        flexWrap: 'wrap',
-        gap: '12px',
-      }}>
-        <div>
+      <div className="premium-dashboard-header">
+        <div className="premium-dashboard-header-copy">
           <h1 style={{
             fontSize: '28px',
             fontWeight: 700,
             color: '#0f172a',
             margin: 0,
-          }}>Finance Dashboard</h1>
+          }} className="finance-dashboard-title">Finance Dashboard</h1>
           <p style={{
             color: '#64748b',
             margin: '4px 0 0 0',
-          }}>
+          }} className="premium-dashboard-subtitle">
             Manage and verify student payments
             {isUsingSampleData && (
               <span style={{
@@ -856,18 +1042,15 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
                 color: '#f59e0b',
                 fontSize: '14px',
                 marginTop: '4px',
-              }}>
+              }} className="premium-dashboard-warning">
                 ⚠️ Using sample data (no real payment records in database)
               </span>
             )}
           </p>
         </div>
-        <div style={{
-          display: 'flex',
-          gap: '8px',
-          flexWrap: 'wrap',
-        }}>
+        <div className="premium-dashboard-header-actions">
           <button
+            className="premium-dashboard-header-button"
             onClick={fetchPayments}
             disabled={refreshing}
             style={{
@@ -888,6 +1071,7 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
             Refresh
           </button>
           <button
+            className="premium-dashboard-header-button"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -906,6 +1090,7 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
             Export
           </button>
           <button
+            className="premium-dashboard-header-button premium-dashboard-header-button--highlight"
             onClick={() => setShowImportModal(true)}
             style={{
               display: 'flex',
@@ -936,6 +1121,7 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
         
         {/* Total Payments Card */}
         <div 
+          className="finance-stat-card"
           role="button"
           tabIndex={0}
           aria-label={`Total payments: ${stats.total}. Show all payments`}
@@ -947,8 +1133,6 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
             borderLeft: '4px solid #1890ff', cursor: 'pointer',
             transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease'
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(24, 144, 255, 0.25), 0 10px 10px -5px rgba(24, 144, 255, 0.1)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}
         >
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#e6f7ff', color: '#1890ff' }}>
             <FileText size={24} />
@@ -961,6 +1145,7 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
         {/* Pending Card */}
         <div 
+          className="finance-stat-card"
           role="button"
           tabIndex={0}
           aria-label={`Pending payments: ${stats.pending}. Show pending payments`}
@@ -972,8 +1157,6 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
             borderLeft: '4px solid #faad14', cursor: 'pointer',
             transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease'
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(250, 173, 20, 0.25), 0 10px 10px -5px rgba(250, 173, 20, 0.1)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}
         >
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fffbe6', color: '#faad14' }}>
             <Clock size={24} />
@@ -986,6 +1169,7 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
         {/* Verified Card */}
         <div 
+          className="finance-stat-card"
           role="button"
           tabIndex={0}
           aria-label={`Verified payments: ${stats.verified}. Show verified payments`}
@@ -997,8 +1181,6 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
             borderLeft: '4px solid #52c41a', cursor: 'pointer',
             transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease'
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(82, 196, 26, 0.25), 0 10px 10px -5px rgba(82, 196, 26, 0.1)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}
         >
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f6ffed', color: '#52c41a' }}>
             <CheckCircle size={24} />
@@ -1011,6 +1193,7 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
         {/* Rejected Card */}
         <div 
+          className="finance-stat-card"
           role="button"
           tabIndex={0}
           aria-label={`Rejected payments: ${stats.rejected}. Show rejected payments`}
@@ -1022,8 +1205,6 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
             borderLeft: '4px solid #ff4d4f', cursor: 'pointer',
             transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease'
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(255, 77, 79, 0.25), 0 10px 10px -5px rgba(255, 77, 79, 0.1)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}
         >
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff1f0', color: '#ff4d4f' }}>
             <XCircle size={24} />
@@ -1036,6 +1217,7 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
         {/* Rolled Back Card */}
         <div 
+          className="finance-stat-card"
           role="button"
           tabIndex={0}
           aria-label={`Rolled back payments: ${stats.rolledback}. Show rolled back payments`}
@@ -1047,8 +1229,6 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
             borderLeft: '4px solid #f59e0b', cursor: 'pointer',
             transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease'
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(245, 158, 11, 0.25), 0 10px 10px -5px rgba(245, 158, 11, 0.1)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}
         >
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fef3c7', color: '#f59e0b' }}>
             <RefreshCw size={24} />
@@ -1062,7 +1242,7 @@ const handleVerifyPayment = async (paymentId, action, reason = '') => {
 
       {/* TOTAL AMOUNT CARD - PREMIUM STYLE */}
       <div 
-        className="premium-blue-card"
+        className="premium-blue-card finance-total-stats"
         style={{ 
           borderRadius: '16px', 
           padding: '28px 32px', // Slightly more padding for breathing room

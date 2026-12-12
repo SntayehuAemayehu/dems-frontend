@@ -51,6 +51,88 @@ import {
   Legend,
 } from 'recharts';
 
+const limitRows = (rows, limit) => (
+  limit === 'all' ? rows : rows.slice(0, limit)
+);
+
+const DEFAULT_SYSTEM_LOCK_MESSAGE = 'System is currently locked for maintenance. Please try again later.';
+
+const AdminRowLimit = ({ limit, onChange, total, shown }) => (
+  <div className="admin-row-limit-wrap">
+    <style>{`
+      @keyframes adminRowLimitEnter {
+        from { opacity: 0; transform: translateY(8px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @keyframes adminTableRowEnter {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      .admin-row-limit-wrap {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin: 12px 0 4px;
+        animation: adminRowLimitEnter .3s ease-out both;
+      }
+      .admin-row-limit-count {
+        color: #64748b;
+        font-size: 13px;
+      }
+      .admin-row-limit-count strong { color: #0f172a; }
+      .admin-row-limit-select {
+        padding: 9px 36px 9px 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #fff, #f8fafc);
+        color: #0f172a;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        box-shadow: 0 3px 10px rgba(15, 23, 42, .06);
+        transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+      }
+      .admin-row-limit-select:hover {
+        border-color: #3b82f6;
+        box-shadow: 0 5px 14px rgba(37, 99, 235, .14);
+        transform: translateY(-1px);
+      }
+      .admin-row-limit-select:focus {
+        outline: 3px solid rgba(59, 130, 246, .18);
+        border-color: #3b82f6;
+      }
+      .admin-data-row { animation: adminTableRowEnter .22s ease-out both; }
+      .admin-data-card { animation: adminTableRowEnter .25s ease-out both; }
+      @media (prefers-reduced-motion: reduce) {
+        .admin-row-limit-wrap, .admin-data-row, .admin-data-card {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    `}</style>
+    <span className="admin-row-limit-count">
+      Showing <strong>{shown}</strong> of <strong>{total}</strong> rows
+    </span>
+    <label htmlFor="admin-table-row-limit" style={{ color: '#475569', fontSize: 13, fontWeight: 600 }}>
+      Rows
+    </label>
+    <select
+      id="admin-table-row-limit"
+      className="admin-row-limit-select"
+      value={limit}
+      onChange={(event) => onChange(event.target.value === 'all' ? 'all' : Number(event.target.value))}
+      aria-label="Rows to show"
+    >
+      <option value={10}>10</option>
+      <option value={50}>50</option>
+      <option value={100}>100</option>
+      <option value="all">All</option>
+    </select>
+  </div>
+);
+
 const AdminDashboard = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -78,6 +160,8 @@ const AdminDashboard = () => {
   const [systemLocked, setSystemLocked] = useState(false);
   const [systemLockMessage, setSystemLockMessage] = useState('');
   const [lockLoading, setLockLoading] = useState(false);
+  const [showSystemLockModal, setShowSystemLockModal] = useState(false);
+  const [systemLockDraftMessage, setSystemLockDraftMessage] = useState(DEFAULT_SYSTEM_LOCK_MESSAGE);
   // Add these states with your other states
   //const [showCreatePassword, setShowCreatePassword] = useState(false);
   //const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -164,6 +248,8 @@ const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
     description: '',
     head: '',
     established_year: '',
+    duration_years: '5',
+    semesters_per_year: '2',
   });
 
   const [bankForm, setBankForm] = useState({
@@ -248,21 +334,10 @@ const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
   // ============ SYSTEM LOCK FUNCTION - FIXED ============
 const toggleSystemLock = async () => {
   try {
-    // Determine current action
     const action = systemLocked ? 'unlock' : 'lock';
-    
-    // If locking, ask for message
-    let message = systemLockMessage;
-    if (action === 'lock') {
-      const userMessage = prompt('Enter lock message (optional):', 'System is currently locked for maintenance. Please try again later.');
-      if (userMessage === null) return; // User cancelled
-      message = userMessage || 'System is currently locked for maintenance. Please try again later.';
-    } else {
-      // If unlocking, confirm first
-      if (!window.confirm('⚠️ Are you sure you want to UNLOCK the system?\n\nAll users will be able to access the system again.')) {
-        return;
-      }
-    }
+    const message = action === 'lock'
+      ? systemLockDraftMessage.trim() || DEFAULT_SYSTEM_LOCK_MESSAGE
+      : systemLockMessage;
     
     setLockLoading(true);
     
@@ -276,6 +351,7 @@ const toggleSystemLock = async () => {
     setSystemLocked(response.data.is_locked);
     setSystemLockMessage(response.data.lock_message || response.data.message);
     toast.success(response.data.message);
+    setShowSystemLockModal(false);
     await fetchData();
     
   } catch (error) {
@@ -1054,7 +1130,9 @@ const handleBatchGenerateSchedules = async () => {
         code: departmentForm.code.toUpperCase(),
         description: departmentForm.description || '',
         head: departmentForm.head || null,
-        established_year: departmentForm.established_year || null
+        established_year: departmentForm.established_year || null,
+        duration_years: Number(departmentForm.duration_years),
+        semesters_per_year: Number(departmentForm.semesters_per_year),
       };
       
       await api.post('/analytics/admin/departments/create/', formData);
@@ -1078,7 +1156,9 @@ const handleBatchGenerateSchedules = async () => {
         code: departmentForm.code.toUpperCase(),
         description: departmentForm.description || '',
         head: departmentForm.head || null,
-        established_year: departmentForm.established_year || null
+        established_year: departmentForm.established_year || null,
+        duration_years: Number(departmentForm.duration_years),
+        semesters_per_year: Number(departmentForm.semesters_per_year),
       };
       await api.put(`/analytics/admin/departments/${selectedItem?.id}/`, formData);
       toast.success('Department updated successfully!');
@@ -1114,6 +1194,8 @@ const handleBatchGenerateSchedules = async () => {
       description: '',
       head: '',
       established_year: '',
+      duration_years: '5',
+      semesters_per_year: '2',
     });
   };
 
@@ -1441,7 +1523,10 @@ const handleBatchGenerateSchedules = async () => {
   };
 
   const filteredData = getFilteredData();
-  const displayedListData = filteredData.slice(0, listDisplayLimit);
+  const displayedListData = limitRows(filteredData, listDisplayLimit);
+  const displayedPaymentSchedules = limitRows(paymentSchedules, listDisplayLimit);
+  const displayedProctorSessions = limitRows(proctorSessions, listDisplayLimit);
+  const displayedSystemLogs = limitRows(systemLogs, listDisplayLimit);
 
   const monthlyRevenueData = Object.entries(
     analyticsData?.payment_analytics?.monthly_payments || {}
@@ -2031,7 +2116,10 @@ const handleBatchGenerateSchedules = async () => {
     {/* ✅ SYSTEM LOCK/UNLOCK TOGGLE */}
     <button
       className="smart-action-btn"
-      onClick={toggleSystemLock}
+      onClick={() => {
+        setSystemLockDraftMessage(systemLockMessage || DEFAULT_SYSTEM_LOCK_MESSAGE);
+        setShowSystemLockModal(true);
+      }}
       disabled={lockLoading}
       style={{
         display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 20px',
@@ -2244,28 +2332,6 @@ const handleBatchGenerateSchedules = async () => {
               )}
             </select>
           </div>
-          {['users', 'departments', 'courses'].includes(activeTab) && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569', fontSize: '14px' }}>
-              <label htmlFor="admin-list-display-limit">Rows:</label>
-              <select
-                id="admin-list-display-limit"
-                value={listDisplayLimit}
-                onChange={(e) => setListDisplayLimit(Number(e.target.value))}
-                style={{
-                  padding: '10px 12px',
-                  border: '2px solid #e2e8f0',
-                  borderRadius: '8px',
-                  fontSize: '14px',
-                  background: 'white',
-                }}
-              >
-                <option value={10}>10</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-              </select>
-              <span>Showing {Math.min(filteredData.length, listDisplayLimit)} of {filteredData.length}</span>
-            </div>
-          )}
           {(activeTab === 'users' || activeTab === 'courses') && (
             <button
               onClick={() => {
@@ -2565,7 +2631,7 @@ const handleBatchGenerateSchedules = async () => {
                         <tr><td colSpan="6" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No users found</td></tr>
                       ) : (
                         displayedListData.map((u) => (
-                          <tr key={u.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
+                          <tr key={u.id} className="admin-data-row" style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
 <td style={{ padding: '10px 12px', fontSize: '14px' }}>
   <div>
     <span style={{ fontWeight: 500, color: '#0f172a', display: 'block' }}>{u.full_name}</span>
@@ -2624,6 +2690,7 @@ const handleBatchGenerateSchedules = async () => {
                     </tbody>
                   </table>
                 </div>
+                <AdminRowLimit limit={listDisplayLimit} onChange={setListDisplayLimit} total={filteredData.length} shown={displayedListData.length} />
               </div>
             )}
 
@@ -2647,7 +2714,7 @@ const handleBatchGenerateSchedules = async () => {
                         <tr><td colSpan="6" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No courses found</td></tr>
                       ) : (
                         displayedListData.map((c) => (
-                          <tr key={c.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
+                          <tr key={c.id} className="admin-data-row" style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                             <td style={{ padding: '10px 12px', fontSize: '14px', fontWeight: 600, color: '#0f172a' }}>{c.course_code}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', color: '#0f172a' }}>{c.title}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', color: '#475569' }}>{c.department_name || '—'}</td>
@@ -2694,6 +2761,7 @@ const handleBatchGenerateSchedules = async () => {
                     </tbody>
                   </table>
                 </div>
+                <AdminRowLimit limit={listDisplayLimit} onChange={setListDisplayLimit} total={filteredData.length} shown={displayedListData.length} />
               </div>
             )}
 
@@ -2716,8 +2784,8 @@ const handleBatchGenerateSchedules = async () => {
                       {filteredData.length === 0 ? (
                         <tr><td colSpan="6" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No payments found</td></tr>
                       ) : (
-                        filteredData.map((p) => (
-                          <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
+                        displayedListData.map((p) => (
+                          <tr key={p.id} className="admin-data-row" style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                             <td style={{ padding: '10px 12px', fontSize: '14px' }}>
                               <div>
                                 <span style={{ fontWeight: 500, color: '#0f172a', display: 'block' }}>{p.student_name || 'Unknown'}</span>
@@ -2745,6 +2813,7 @@ const handleBatchGenerateSchedules = async () => {
                     </tbody>
                   </table>
                 </div>
+                <AdminRowLimit limit={listDisplayLimit} onChange={setListDisplayLimit} total={filteredData.length} shown={displayedListData.length} />
               </div>
             )}
 
@@ -2785,8 +2854,8 @@ const handleBatchGenerateSchedules = async () => {
                       {feeStructures.length === 0 ? (
                         <tr><td colSpan="6" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No fee structures found</td></tr>
                       ) : (
-                        feeStructures.map((fs) => (
-                          <tr key={fs.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
+                        displayedListData.map((fs) => (
+                          <tr key={fs.id} className="admin-data-row" style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                             <td style={{ padding: '10px 12px', fontSize: '14px', fontWeight: 500, color: '#0f172a' }}>{fs.department_name || fs.department?.name || '—'}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', color: '#475569' }}>{fs.payment_period_name || fs.payment_period?.name || '—'}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', fontWeight: 600, color: '#2563eb' }}>ETB {parseFloat(fs.amount || 0).toFixed(2)}</td>
@@ -2828,6 +2897,7 @@ const handleBatchGenerateSchedules = async () => {
                     </tbody>
                   </table>
                 </div>
+                <AdminRowLimit limit={listDisplayLimit} onChange={setListDisplayLimit} total={filteredData.length} shown={displayedListData.length} />
               </div>
             )}
 
@@ -2852,23 +2922,29 @@ const handleBatchGenerateSchedules = async () => {
                       <tr>
                         <th style={{ padding: '10px 12px', textAlign: 'left', fontSize: '12px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Name</th>
                         <th style={{ padding: '10px 12px', textAlign: 'left', fontSize: '12px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Code</th>
+                        <th style={{ padding: '10px 12px', textAlign: 'left', fontSize: '12px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Program Duration</th>
                         <th style={{ padding: '10px 12px', textAlign: 'left', fontSize: '12px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Head</th>
                         <th style={{ padding: '10px 12px', textAlign: 'left', fontSize: '12px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredData.length === 0 ? (
-                        <tr><td colSpan="4" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No departments found</td></tr>
+                        <tr><td colSpan="5" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No departments found</td></tr>
                       ) : (
                         displayedListData.map((d) => (
-                          <tr key={d.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
+                          <tr key={d.id} className="admin-data-row" style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                             <td style={{ padding: '10px 12px', fontSize: '14px', fontWeight: 500, color: '#0f172a' }}>{d.name}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', color: '#475569' }}><span style={{ background: '#e2e8f0', padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 600 }}>{d.code}</span></td>
+                            <td style={{ padding: '10px 12px', fontSize: '14px', color: '#475569' }}>
+                              {d.duration_years && d.semesters_per_year
+                                ? `${d.duration_years} years · ${d.semesters_per_year} semesters/year`
+                                : 'Not configured'}
+                            </td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', color: '#475569' }}>{d.head_name || '—'}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px' }}>
                               <div style={{ display: 'flex', gap: '6px' }}>
                                 <button
-                                  onClick={() => { setSelectedItem(d); setDepartmentForm({ name: d.name, code: d.code, description: d.description || '', head: d.head || '', established_year: d.established_year || '' }); setShowDepartmentModal(true); }}
+                                  onClick={() => { setSelectedItem(d); setDepartmentForm({ name: d.name, code: d.code, description: d.description || '', head: d.head || '', established_year: d.established_year || '', duration_years: String(d.duration_years || 5), semesters_per_year: String(d.semesters_per_year || 2) }); setShowDepartmentModal(true); }}
                                   style={{ padding: '6px', border: 'none', borderRadius: '6px', cursor: 'pointer', background: '#eff6ff', color: '#3b82f6' }}
                                   title="Edit Department"
                                 >
@@ -2890,6 +2966,7 @@ const handleBatchGenerateSchedules = async () => {
                     </tbody>
                   </table>
                 </div>
+                <AdminRowLimit limit={listDisplayLimit} onChange={setListDisplayLimit} total={filteredData.length} shown={displayedListData.length} />
               </div>
             )}
 
@@ -2948,8 +3025,8 @@ const handleBatchGenerateSchedules = async () => {
             </tr>
           </thead>
           <tbody>
-            {banks.map((bank) => (
-              <tr key={bank.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
+            {            displayedListData.map((bank) => (
+              <tr key={bank.id} className="admin-data-row" style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                 <td style={{ padding: '10px 12px', fontSize: '14px', fontWeight: 600, color: '#0f172a' }}>{bank.bank_name}</td>
                 <td style={{ padding: '10px 12px', fontSize: '14px', color: '#475569' }}>{bank.account_name}</td>
                 <td style={{ padding: '10px 12px', fontSize: '14px', fontFamily: 'monospace', color: '#0f172a' }}>{bank.account_number}</td>
@@ -2991,6 +3068,7 @@ const handleBatchGenerateSchedules = async () => {
         </table>
       )}
     </div>
+    <AdminRowLimit limit={listDisplayLimit} onChange={setListDisplayLimit} total={filteredData.length} shown={displayedListData.length} />
   </div>
 )}
 
@@ -3029,8 +3107,8 @@ const handleBatchGenerateSchedules = async () => {
                       {paymentPeriods.length === 0 ? (
                         <tr><td colSpan="4" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No payment periods found</td></tr>
                       ) : (
-                        paymentPeriods.map((period) => (
-                          <tr key={period.id} style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
+                        displayedListData.map((period) => (
+                          <tr key={period.id} className="admin-data-row" style={{ borderBottom: '1px solid #f1f5f9' }} onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                             <td style={{ padding: '10px 12px', fontSize: '14px', fontWeight: 600, color: '#0f172a' }}>{period.name}</td>
                             <td style={{ padding: '10px 12px', fontSize: '14px', color: '#475569' }}>
                               <span style={{
@@ -3087,6 +3165,7 @@ const handleBatchGenerateSchedules = async () => {
                     </tbody>
                   </table>
                 </div>
+                <AdminRowLimit limit={listDisplayLimit} onChange={setListDisplayLimit} total={filteredData.length} shown={displayedListData.length} />
               </div>
             )}
 
@@ -3309,12 +3388,12 @@ const handleBatchGenerateSchedules = async () => {
           {paymentSchedules.length === 0 ? (
             <tr><td colSpan={batchMode ? 8 : 7} style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No payment schedules found</td></tr>
           ) : (
-            paymentSchedules.map((schedule) => {
+            displayedPaymentSchedules.map((schedule) => {
               const isSelected = selectedSchedules.includes(schedule.id);
               const amount = parseFloat(schedule.amount) || 0;
               
               return (
-                <tr 
+                <tr className="admin-data-row"
                   key={schedule.id} 
                   style={{ 
                     borderBottom: '1px solid #f1f5f9',
@@ -3441,6 +3520,12 @@ const handleBatchGenerateSchedules = async () => {
         </tbody>
       </table>
     </div>
+    <AdminRowLimit
+      limit={listDisplayLimit}
+      onChange={setListDisplayLimit}
+      total={paymentSchedules.length}
+      shown={displayedPaymentSchedules.length}
+    />
     {/* ============ BATCH RESULTS MODAL - ADD THIS ============ */}
 {showBatchResultsModal && batchResults && (
   <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '20px' }} onClick={() => setShowBatchResultsModal(false)}>
@@ -3580,9 +3665,10 @@ const handleBatchGenerateSchedules = async () => {
                   </div>
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
-                    {proctorSessions.slice(0, 10).map((session) => (
+                    {displayedProctorSessions.map((session) => (
                       <div
                         key={session.id}
+                        className="admin-data-card"
                         onClick={() => handleProctorSessionClick(session)}
                         style={{
                           background: 'white',
@@ -3622,6 +3708,12 @@ const handleBatchGenerateSchedules = async () => {
                     ))}
                   </div>
                 )}
+                <AdminRowLimit
+                  limit={listDisplayLimit}
+                  onChange={setListDisplayLimit}
+                  total={proctorSessions.length}
+                  shown={displayedProctorSessions.length}
+                />
               </div>
             )}
 
@@ -3645,8 +3737,8 @@ const handleBatchGenerateSchedules = async () => {
                   {systemLogs.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '32px', color: '#94a3b8' }}>No logs available</div>
                   ) : (
-                    systemLogs.map((log) => (
-                      <div key={log.id} style={{ padding: '10px 12px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                    displayedSystemLogs.map((log) => (
+                      <div key={log.id} className="admin-data-row" style={{ padding: '10px 12px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
                         <div>
                           <span style={{ fontWeight: 500, color: '#0f172a' }}>{log.action}</span>
                           <span style={{ color: '#64748b', marginLeft: '8px' }}>by {log.user || 'System'}</span>
@@ -3668,6 +3760,12 @@ const handleBatchGenerateSchedules = async () => {
                     ))
                   )}
                 </div>
+                <AdminRowLimit
+                  limit={listDisplayLimit}
+                  onChange={setListDisplayLimit}
+                  total={systemLogs.length}
+                  shown={displayedSystemLogs.length}
+                />
               </div>
             )}
 
@@ -3701,6 +3799,186 @@ const handleBatchGenerateSchedules = async () => {
             </>
           )}
       </div>
+      {showSystemLockModal && (
+        <div
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !lockLoading) {
+              setShowSystemLockModal(false);
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 3000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+            background: 'rgba(15, 23, 42, 0.62)',
+            backdropFilter: 'blur(6px)',
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="system-lock-modal-title"
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              overflow: 'hidden',
+              borderRadius: '24px',
+              background: '#fff',
+              boxShadow: '0 24px 80px rgba(15, 23, 42, 0.28)',
+            }}
+          >
+            <div style={{
+              height: '6px',
+              background: systemLocked
+                ? 'linear-gradient(90deg, #10b981, #34d399)'
+                : 'linear-gradient(90deg, #ef4444, #fb7185)',
+            }} />
+            <div style={{ padding: '28px' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px' }}>
+                <div style={{
+                  width: '52px',
+                  height: '52px',
+                  flexShrink: 0,
+                  display: 'grid',
+                  placeItems: 'center',
+                  borderRadius: '16px',
+                  color: systemLocked ? '#059669' : '#dc2626',
+                  background: systemLocked ? '#ecfdf5' : '#fef2f2',
+                }}>
+                  {systemLocked ? <Unlock size={25} /> : <Lock size={25} />}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <h2
+                    id="system-lock-modal-title"
+                    style={{ margin: '2px 0 8px', color: '#0f172a', fontSize: '22px', fontWeight: 750 }}
+                  >
+                    {systemLocked ? 'Unlock the system?' : 'Lock the system?'}
+                  </h2>
+                  <p style={{ margin: 0, color: '#64748b', fontSize: '14px', lineHeight: 1.6 }}>
+                    {systemLocked
+                      ? 'System access will be restored for users.'
+                      : 'Users will not be able to access system services while the system is locked.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close system lock dialog"
+                  disabled={lockLoading}
+                  onClick={() => setShowSystemLockModal(false)}
+                  style={{
+                    border: 0,
+                    padding: '4px',
+                    color: '#94a3b8',
+                    background: 'transparent',
+                    cursor: lockLoading ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <X size={21} />
+                </button>
+              </div>
+
+              {systemLocked ? (
+                <div style={{
+                  marginTop: '22px',
+                  padding: '14px 16px',
+                  borderRadius: '14px',
+                  color: '#065f46',
+                  background: '#ecfdf5',
+                  fontSize: '13px',
+                  lineHeight: 1.55,
+                }}>
+                  <strong>Ready to reopen?</strong> Students and staff will be able to sign in and use available services again.
+                </div>
+              ) : (
+                <div style={{ marginTop: '22px' }}>
+                  <label
+                    htmlFor="system-lock-message"
+                    style={{ display: 'block', marginBottom: '8px', color: '#334155', fontSize: '13px', fontWeight: 650 }}
+                  >
+                    Message shown to users <span style={{ color: '#94a3b8', fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <textarea
+                    id="system-lock-message"
+                    rows={3}
+                    value={systemLockDraftMessage}
+                    onChange={(event) => setSystemLockDraftMessage(event.target.value)}
+                    placeholder={DEFAULT_SYSTEM_LOCK_MESSAGE}
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      resize: 'vertical',
+                      padding: '12px 14px',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '12px',
+                      color: '#334155',
+                      fontSize: '14px',
+                      lineHeight: 1.5,
+                      outlineColor: '#ef4444',
+                    }}
+                  />
+                </div>
+              )}
+
+              <div style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '10px',
+                marginTop: '26px',
+                paddingTop: '18px',
+                borderTop: '1px solid #f1f5f9',
+              }}>
+                <button
+                  type="button"
+                  disabled={lockLoading}
+                  onClick={() => setShowSystemLockModal(false)}
+                  style={{
+                    padding: '11px 18px',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '11px',
+                    color: '#475569',
+                    background: '#fff',
+                    fontSize: '14px',
+                    fontWeight: 600,
+                    cursor: lockLoading ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={lockLoading}
+                  onClick={toggleSystemLock}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    minWidth: '150px',
+                    padding: '11px 18px',
+                    border: 0,
+                    borderRadius: '11px',
+                    color: '#fff',
+                    background: systemLocked ? '#059669' : '#dc2626',
+                    fontSize: '14px',
+                    fontWeight: 650,
+                    cursor: lockLoading ? 'not-allowed' : 'pointer',
+                    opacity: lockLoading ? 0.7 : 1,
+                  }}
+                >
+                  {lockLoading ? <RefreshCw size={16} className="spinning" /> : systemLocked ? <Unlock size={16} /> : <Lock size={16} />}
+                  {lockLoading ? 'Processing...' : systemLocked ? 'Unlock system' : 'Lock system'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {/* ============ SMS MODAL ============ */}
       {showSmsModal && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '20px' }} onClick={() => setShowSmsModal(false)}>
@@ -4217,18 +4495,33 @@ const handleBatchGenerateSchedules = async () => {
                 <input type="text" required style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px' }}
                   value={departmentForm.code} onChange={(e) => setDepartmentForm({ ...departmentForm, code: e.target.value.toUpperCase() })} />
               </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Program Duration (Years) *</label>
+                  <input type="number" min="1" max="5" required style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px' }}
+                    value={departmentForm.duration_years} onChange={(e) => setDepartmentForm({ ...departmentForm, duration_years: e.target.value })} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Semesters per Year *</label>
+                  <input type="number" min="1" max="3" required style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px' }}
+                    value={departmentForm.semesters_per_year} onChange={(e) => setDepartmentForm({ ...departmentForm, semesters_per_year: e.target.value })} />
+                </div>
+              </div>
               <div style={{ marginBottom: '16px' }}>
                 <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Description</label>
                 <textarea rows="3" style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', resize: 'vertical' }}
                   value={departmentForm.description} onChange={(e) => setDepartmentForm({ ...departmentForm, description: e.target.value })} />
               </div>
               <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Department Head</label>
+                <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Department Head (Optional)</label>
                 <select style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', background: 'white' }}
                   value={departmentForm.head} onChange={(e) => setDepartmentForm({ ...departmentForm, head: e.target.value })}>
-                  <option value="">Select Head</option>
+                  <option value="">Assign a head later</option>
                   {users.filter(u => u.role === 'DEPT_HEAD').map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
                 </select>
+                <small style={{ display: 'block', marginTop: '5px', color: '#64748b' }}>
+                  You can create the department now and assign its head later by editing it.
+                </small>
               </div>
               <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
                 <button type="button" onClick={() => { setShowDepartmentModal(false); setSelectedItem(null); resetDepartmentForm(); }} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '8px', background: 'none', color: '#374151', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>

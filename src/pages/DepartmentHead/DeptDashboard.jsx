@@ -54,6 +54,22 @@ const GradeBadge = ({ grade, percentage, size = 'md' }) => {
   );
 };
 
+const createEmptyCourseForm = () => ({
+  course_code: '',
+  title: '',
+  description: '',
+  class_credit_hours: 2,
+  lab_credit_hours: 1,
+  credit_hours: 3,
+  semester: '1',
+  year: '1',
+  capacity: 30,
+  capacity_mode: '0-50',
+  capacity_custom: 30,
+  instructor: '',
+  department: '',
+});
+
 const DeptDashboard = () => {
   const navigate = useNavigate();
   const { user, isAuthenticated } = useSelector((state) => state.auth);
@@ -102,6 +118,7 @@ const DeptDashboard = () => {
   const [showCourseModal, setShowCourseModal] = useState(false);
   const [showExamModal, setShowExamModal] = useState(false);
   const [showCreateCourseModal, setShowCreateCourseModal] = useState(false);
+  const [editingCourseId, setEditingCourseId] = useState(null);
   const [showCreateExamModal, setShowCreateExamModal] = useState(false);
   const [showAssignTeacherModal, setShowAssignTeacherModal] = useState(false);
   const [showEnrollmentModal, setShowEnrollmentModal] = useState(false);
@@ -122,21 +139,7 @@ const DeptDashboard = () => {
   const [openActionMenu, setOpenActionMenu] = useState(null); // e.g. 'course-12', 'exam-5'
 
   // ============ FORM STATES ============
-  const [courseForm, setCourseForm] = useState({
-    course_code: '',
-    title: '',
-    description: '',
-    class_credit_hours: 2,
-    lab_credit_hours: 1,
-    credit_hours: 3,
-    semester: '1',
-    year: '1',
-    capacity: 30,
-    capacity_mode: '0-50', // '0-50' | '50-100' | '100-150' | '150-200' | 'custom'
-    capacity_custom: 30,
-    instructor: '',
-    department: ''
-  });
+  const [courseForm, setCourseForm] = useState(createEmptyCourseForm);
 
   const [examForm, setExamForm] = useState({
     title: 'Quiz', // restricted: Quiz | Mid | Final | Bonus
@@ -597,9 +600,9 @@ const DeptDashboard = () => {
   };
 
   // ============================================================
-  // CREATE COURSE
+  // CREATE OR EDIT COURSE
   // ============================================================
-  const handleCreateCourse = async () => {
+  const handleSaveCourse = async () => {
     setActionLoading(true);
     try {
       if (!courseForm.course_code || !courseForm.title) {
@@ -625,31 +628,55 @@ const DeptDashboard = () => {
         department: departmentId,
       };
 
-      const response = await api.post('/courses/', payload);
-      toast.success('Course created successfully!');
+      if (editingCourseId) {
+        await api.patch(`/courses/${editingCourseId}/`, payload);
+      } else {
+        await api.post('/courses/', payload);
+      }
+      toast.success(editingCourseId ? 'Course updated successfully!' : 'Course created successfully!');
       setShowCreateCourseModal(false);
-      setCourseForm({
-        course_code: '',
-        title: '',
-        description: '',
-        class_credit_hours: 2,
-        lab_credit_hours: 1,
-        credit_hours: 3,
-        semester: '1',
-        year: '1',
-        capacity: 30,
-        capacity_mode: '0-50',
-        capacity_custom: 30,
-        instructor: '',
-        department: ''
-      });
+      setEditingCourseId(null);
+      setCourseForm(createEmptyCourseForm());
       await fetchData();
     } catch (error) {
-      console.error('Failed to create course:', error);
-      toast.error(error.response?.data?.error || 'Failed to create course');
+      console.error('Failed to save course:', error);
+      toast.error(error.response?.data?.error || 'Failed to save course');
     } finally {
       setActionLoading(false);
     }
+  };
+
+  const openCreateCourseModal = () => {
+    setEditingCourseId(null);
+    setCourseForm(createEmptyCourseForm());
+    setShowCreateCourseModal(true);
+  };
+
+  const openEditCourseModal = (course) => {
+    const capacity = Number(course.capacity) || 30;
+    const capacityModes = {
+      50: '0-50',
+      100: '50-100',
+      150: '100-150',
+      200: '150-200',
+    };
+    setCourseForm({
+      course_code: course.course_code || '',
+      title: course.title || '',
+      description: course.description || '',
+      class_credit_hours: course.class_credit_hours ?? course.credit_hours ?? 0,
+      lab_credit_hours: course.lab_credit_hours ?? 0,
+      credit_hours: course.credit_hours ?? 0,
+      semester: String(course.semester || '1'),
+      year: String(course.year || '1'),
+      capacity,
+      capacity_mode: capacityModes[capacity] || 'custom',
+      capacity_custom: capacity,
+      instructor: course.instructor ? String(course.instructor) : '',
+      department: course.department ? String(course.department) : '',
+    });
+    setEditingCourseId(course.id);
+    setShowCreateCourseModal(true);
   };
 
   // ============================================================
@@ -1510,7 +1537,7 @@ const DeptDashboard = () => {
                 <div style={{ marginBottom: '24px' }}>
                   <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#0f172a', marginBottom: '12px' }}>Quick Actions</h3>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-                    <button onClick={() => setShowCreateCourseModal(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', padding: '12px' }}>
+                    <button onClick={openCreateCourseModal} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', padding: '12px' }}>
                       <Plus size={18} /> Create Course
                     </button>
                     <button
@@ -1833,7 +1860,7 @@ const DeptDashboard = () => {
                       {courses.length} courses • {stats.approvedCourses} approved • {stats.pendingCourses} pending
                     </p>
                   </div>
-                  <button onClick={() => setShowCreateCourseModal(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <button onClick={openCreateCourseModal} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Plus size={16} /> Create Course
                   </button>
                 </div>
@@ -1917,6 +1944,12 @@ const DeptDashboard = () => {
                               </button>
                               {openActionMenu === `course-${course.id}` && (
                                 <div className="action-menu" onClick={e => e.stopPropagation()}>
+                                  <button onClick={() => {
+                                    openEditCourseModal(course);
+                                    setOpenActionMenu(null);
+                                  }}>
+                                    <Edit2 size={14} /> Edit Course
+                                  </button>
                                   <button onClick={() => { setSelectedCourse(course); setShowCourseModal(true); setOpenActionMenu(null); }}>
                                     <Eye size={14} /> View
                                   </button>
@@ -2147,13 +2180,13 @@ const DeptDashboard = () => {
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', paddingBottom: '16px', borderBottom: '1px solid #e2e8f0' }}>
               <h2 style={{ fontSize: '24px', fontWeight: 700, margin: 0 }}>
-                <Plus size={24} style={{ display: 'inline', marginRight: '8px', color: '#3b82f6' }} />
-                Create New Course
+                {editingCourseId ? <Edit2 size={24} style={{ display: 'inline', marginRight: '8px', color: '#3b82f6' }} /> : <Plus size={24} style={{ display: 'inline', marginRight: '8px', color: '#3b82f6' }} />}
+                {editingCourseId ? 'Edit Course' : 'Create New Course'}
               </h2>
               <button onClick={() => setShowCreateCourseModal(false)} style={{ background: 'none', border: 'none', fontSize: '28px', cursor: 'pointer', color: '#94a3b8' }}>×</button>
             </div>
 
-            <form onSubmit={(e) => { e.preventDefault(); handleCreateCourse(); }}>
+            <form onSubmit={(e) => { e.preventDefault(); handleSaveCourse(); }}>
               <div style={{ marginBottom: '16px' }}>
                 <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Course Code *</label>
                 <input
@@ -2189,17 +2222,6 @@ const DeptDashboard = () => {
                 />
               </div>
 
-              {/* Year */}
-              <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Year *</label>
-                <select
-                  value={courseForm.year}
-                  onChange={(e) => setCourseForm({ ...courseForm, year: e.target.value })}
-                  style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', background: 'white' }}
-                >
-                  {yearOptions.map(y => <option key={y.value} value={y.value}>{y.label}</option>)}
-                </select>
-              </div>
 
               {/* Class + Lab credit hours */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px', marginBottom: '16px' }}>
@@ -2236,9 +2258,21 @@ const DeptDashboard = () => {
                 </div>
               </div>
 
+              {/* Year */}
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Year of Study *</label>
+                <select
+                  value={courseForm.year}
+                  onChange={(e) => setCourseForm({ ...courseForm, year: e.target.value })}
+                  style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', background: 'white' }}
+                >
+                  {yearOptions.map(y => <option key={y.value} value={y.value}>{y.label}</option>)}
+                </select>
+              </div>
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Semester</label>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Semester of Study *</label>
                   <select
                     value={courseForm.semester}
                     onChange={(e) => setCourseForm({ ...courseForm, semester: e.target.value })}
@@ -2253,7 +2287,7 @@ const DeptDashboard = () => {
                   <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Instructor *</label>
 
 <select
-  required
+  required={!editingCourseId}
   value={courseForm.instructor}
   onChange={(e) => setCourseForm({ ...courseForm, instructor: e.target.value })}
   style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', background: 'white' }}
@@ -2296,8 +2330,8 @@ const DeptDashboard = () => {
 
               <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
                 <button type="button" onClick={() => setShowCreateCourseModal(false)} className="btn-secondary" style={{ flex: 1 }}>Cancel</button>
-                <button type="submit" disabled={actionLoading || teachers.length === 0} className="btn-primary" style={{ flex: 1 }}>
-                  {actionLoading ? 'Creating...' : 'Create Course'}
+                <button type="submit" disabled={actionLoading || (!editingCourseId && teachers.length === 0)} className="btn-primary" style={{ flex: 1 }}>
+                  {actionLoading ? (editingCourseId ? 'Saving...' : 'Creating...') : (editingCourseId ? 'Save Changes' : 'Create Course')}
                 </button>
               </div>
             </form>
@@ -2675,8 +2709,10 @@ const DeptDashboard = () => {
                 <p style={{ fontWeight: 500, margin: '4px 0 0 0' }}>{selectedCourse.enrolled_count || 0} / {selectedCourse.capacity}</p>
               </div>
               <div>
-                <span style={{ color: '#64748b', fontSize: '13px' }}>Semester</span>
-                <p style={{ fontWeight: 500, margin: '4px 0 0 0' }}>Semester {selectedCourse.semester}</p>
+                <span style={{ color: '#64748b', fontSize: '13px' }}>Target Year & Semester</span>
+                <p style={{ fontWeight: 500, margin: '4px 0 0 0' }}>
+                  Year {selectedCourse.year}, Semester {selectedCourse.semester}
+                </p>
               </div>
               <div>
                 <span style={{ color: '#64748b', fontSize: '13px' }}>Status</span>

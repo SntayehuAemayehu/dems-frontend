@@ -390,7 +390,7 @@ const Courses = () => {
                       fontSize: '14px',
                     }}>
                       <Clock size={16} style={{ color: '#94a3b8' }} />
-                      <span>Semester {course.semester}</span>
+                      <span>Year {course.year} · Semester {course.semester}</span>
                     </div>
                     <div style={{
                       display: 'flex',

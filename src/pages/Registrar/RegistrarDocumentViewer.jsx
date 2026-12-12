@@ -153,11 +153,12 @@ const RegistrarDocumentViewer = ({ studentId, onClose, onVerify }) => {
 
   const handleVerify = async (action) => {
     if (action === 'reject' && !rejectionReason.trim()) {
-      toast.error('A rejection reason is required.');
+      toast.error('Add a comment for the student before rejecting.');
       return;
     }
     if (onVerify) {
-      await onVerify(studentId, action, rejectionReason.trim());
+      const succeeded = await onVerify(studentId, action, rejectionReason.trim());
+      if (succeeded === false) return;
     }
     onClose();
   };
@@ -295,6 +296,18 @@ const RegistrarDocumentViewer = ({ studentId, onClose, onVerify }) => {
             <span style={{ color: '#64748b', fontSize: '14px' }}>Department:</span>
             <span style={{ fontWeight: 500, marginLeft: '8px' }}>{documents.department || '—'}</span>
           </div>
+          {documents.registration_type !== 'FRESH' && (
+            <>
+              <div>
+                <span style={{ color: '#64748b', fontSize: '14px' }}>ID Number:</span>
+                <span style={{ fontWeight: 500, marginLeft: '8px' }}>{documents.national_id_number || '—'}</span>
+              </div>
+              <div>
+                <span style={{ color: '#64748b', fontSize: '14px' }}>CGPA:</span>
+                <span style={{ fontWeight: 500, marginLeft: '8px' }}>{documents.cgpa || '—'}</span>
+              </div>
+            </>
+          )}
           <div>
             <span style={{ color: '#64748b', fontSize: '14px' }}>Status:</span>
             <span style={{
@@ -323,7 +336,7 @@ const RegistrarDocumentViewer = ({ studentId, onClose, onVerify }) => {
             border: '1px solid #fecaca',
             color: '#991b1b',
           }}>
-            <strong>Rejection reason:</strong> {documents.documents_rejection_reason}
+            <strong>Registrar’s comment:</strong> {documents.documents_rejection_reason}
           </div>
         )}
 
@@ -418,13 +431,14 @@ const RegistrarDocumentViewer = ({ studentId, onClose, onVerify }) => {
               color: '#334155',
               marginBottom: '6px',
             }}>
-              Rejection reason (required to reject)
+              Comment for the student (required to reject)
             </label>
             <textarea
               value={rejectionReason}
               onChange={(event) => setRejectionReason(event.target.value)}
               placeholder="Explain what needs to be corrected"
               rows={3}
+              maxLength={1000}
               style={{
                 width: '100%',
                 padding: '10px 12px',

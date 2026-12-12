@@ -87,6 +87,10 @@
   50%  { opacity: 1; transform: scale(1.06); }
   100% { transform: scale(1); }
 }
+@keyframes dems-stat-arrive {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 /* ---------- Animation classes ---------- */
 .dems-spin      { animation: dems-spin 1s linear infinite; }
@@ -149,6 +153,148 @@
 .dems-card:hover {
   transform: translateY(-4px);
   box-shadow: var(--dems-shadow-md);
+}
+
+/* ---------- Shared dashboard stat cards ---------- */
+#root .dems-stat-card,
+#root .finance-stat-card,
+#root .registrar-stat-card,
+#root .admin-stat-card,
+#root .stats-grid > div,
+#root .metric-grid > .metric-item {
+  box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--dems-border) !important;
+  border-left: 1px solid var(--dems-border) !important;
+  border-radius: var(--dems-r-lg) !important;
+  background: var(--dems-surface) !important;
+  color: var(--dems-text) !important;
+  box-shadow: var(--dems-shadow-sm) !important;
+  animation: dems-stat-arrive .55s var(--dems-ease) both;
+  transition: transform .3s var(--dems-spring), box-shadow .3s var(--dems-ease), border-color .3s ease !important;
+}
+
+#root .finance-total-stats {
+  border: 1px solid var(--dems-border) !important;
+  border-radius: var(--dems-r-lg) !important;
+  background: var(--dems-surface) !important;
+  color: var(--dems-text) !important;
+  box-shadow: var(--dems-shadow-sm) !important;
+}
+
+#root .finance-total-stats > div {
+  padding: 18px !important;
+  border-radius: var(--dems-r-md);
+  background: var(--dems-surface-2);
+}
+
+#root .finance-total-stats > div > div:first-child {
+  color: var(--dems-muted) !important;
+  font-size: 13px !important;
+}
+
+#root .finance-total-stats > div > div:last-child {
+  color: var(--dems-text) !important;
+  font-size: 30px !important;
+  text-shadow: none !important;
+}
+
+#root .finance-stat-card,
+#root .registrar-stat-card,
+#root .admin-stat-card,
+#root .stats-grid > div:not(.metric-item) {
+  padding: 20px !important;
+}
+
+#root .finance-stat-card > div:first-child,
+#root .registrar-stat-card > div:first-child,
+#root .admin-stat-card > div:first-child,
+#root .stats-grid > div:not(.metric-item) > div:first-child {
+  width: 52px !important;
+  height: 52px !important;
+  flex: 0 0 52px !important;
+  border-radius: 15px !important;
+  background: var(--dems-grad-primary) !important;
+  color: #fff !important;
+  box-shadow: 0 8px 20px -6px rgba(79, 70, 229, .45) !important;
+}
+
+#root .finance-stat-card > div:last-child > span:first-child,
+#root .registrar-stat-card > div:nth-child(2) > span:first-child,
+#root .admin-stat-card > div:nth-child(2) > span:first-child,
+#root .stats-grid > div:not(.metric-item) > div:nth-child(2) > span:first-child {
+  color: var(--dems-text) !important;
+  font-size: 30px !important;
+  font-weight: 800 !important;
+  line-height: 1.15 !important;
+}
+
+#root .finance-stat-card > div:last-child > span:last-child,
+#root .registrar-stat-card > div:nth-child(2) > span:last-child,
+#root .admin-stat-card > div:nth-child(2) > span:last-child,
+#root .stats-grid > div:not(.metric-item) > div:nth-child(2) > span:last-child,
+#root .stats-grid > div > p:first-child {
+  color: var(--dems-muted) !important;
+}
+
+#root .stats-grid > div > p:last-child {
+  color: var(--dems-text) !important;
+  font-size: 30px !important;
+  font-weight: 800 !important;
+}
+
+#root .metric-grid > .metric-item .metric-value {
+  color: var(--dems-text) !important;
+  font-size: 30px;
+  font-weight: 800;
+}
+
+#root .metric-grid > .metric-item .metric-label {
+  color: var(--dems-muted) !important;
+}
+
+#root .stats-grid > div > svg + div {
+  color: var(--dems-text) !important;
+  font-size: 30px !important;
+  font-weight: 800 !important;
+}
+
+#root .stats-grid > div > svg + div + div {
+  color: var(--dems-muted) !important;
+  font-size: 13px !important;
+}
+
+#root .dems-stat-card:hover,
+#root .finance-stat-card:hover,
+#root .registrar-stat-card:hover,
+#root .admin-stat-card:hover,
+#root .stats-grid > div:hover,
+#root .metric-grid > .metric-item:hover {
+  transform: translateY(-5px);
+  border-color: rgba(79, 70, 229, .28) !important;
+  box-shadow: var(--dems-shadow-lg) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root .dems-stat-card,
+  #root .finance-stat-card,
+  #root .registrar-stat-card,
+  #root .admin-stat-card,
+  #root .stats-grid > div,
+  #root .metric-grid > .metric-item {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  #root .dems-stat-card:hover,
+  #root .finance-stat-card:hover,
+  #root .registrar-stat-card:hover,
+  #root .admin-stat-card:hover,
+  #root .stats-grid > div:hover,
+  #root .metric-grid > .metric-item:hover {
+    transform: none !important;
+  }
 }
 
 /* ---------- Buttons ---------- */

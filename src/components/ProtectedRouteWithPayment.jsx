@@ -2,48 +2,63 @@
 // ✅ GLOBAL PAYMENT GUARD - REDIRECTS LOCKED STUDENTS TO PAYMENTS
 
 import React, { useState, useEffect } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import api from '../api/api';
 import toast from 'react-hot-toast';
 
 const ProtectedRouteWithPayment = ({ children, roles = [] }) => {
   const { isAuthenticated, user } = useSelector((state) => state.auth);
+  const location = useLocation();
   const [isChecking, setIsChecking] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
+  const isPendingStudent = String(user?.role || '').toUpperCase() === 'STUDENT'
+    && user?.student_profile?.is_enrolled === false;
 
   useEffect(() => {
+    let active = true;
+    setIsChecking(true);
+    setIsLocked(false);
+
+    const checkPaymentAccess = async () => {
+      if (
+        !isAuthenticated
+        || String(user?.role || '').toUpperCase() !== 'STUDENT'
+        || (isPendingStudent && location.pathname === '/dashboard')
+      ) {
+        if (active) setIsChecking(false);
+        return;
+      }
+
+      try {
+        const response = await api.get('/analytics/check-access/?service_type=ALL_SERVICES');
+
+        if (response.data.has_access === false || response.data.is_locked === true) {
+          if (active) {
+            setIsLocked(true);
+            toast.error('🔒 Your account is locked. Please make payment.');
+          }
+        }
+      } catch (error) {
+        if (active && error.response?.status === 403) {
+          setIsLocked(true);
+          toast.error('🔒 Your account is locked. Please make payment.');
+        }
+      } finally {
+        if (active) setIsChecking(false);
+      }
+    };
+
     checkPaymentAccess();
-  }, []);
-
-  const checkPaymentAccess = async () => {
-    if (!isAuthenticated || user?.role !== 'STUDENT') {
-      setIsChecking(false);
-      return;
-    }
-
-    try {
-      // ✅ CHECK PAYMENT STATUS
-      const response = await api.get('/analytics/check-access/?service_type=ALL_SERVICES');
-      
-      if (response.data.has_access === false || response.data.is_locked === true) {
-        setIsLocked(true);
-        toast.error('🔒 Your account is locked. Please make payment.');
-      }
-    } catch (error) {
-      if (error.response?.status === 403) {
-        setIsLocked(true);
-        toast.error('🔒 Your account is locked. Please make payment.');
-      }
-    } finally {
-      setIsChecking(false);
-    }
-  };
-
-  // ✅ REDIRECT LOCKED STUDENTS TO PAYMENTS
-  if (isLocked) {
-    return <Navigate to="/payments?locked=true" replace />;
-  }
+    return () => {
+      active = false;
+    };
+  }, [
+    isAuthenticated,
+    isPendingStudent,
+    location.pathname,
+    user?.role,
+  ]);
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
@@ -55,6 +70,15 @@ const ProtectedRouteWithPayment = ({ children, roles = [] }) => {
     if (!hasRole) {
       return <Navigate to="/" replace />;
     }
+  }
+
+  // Pending students can access the dashboard to complete registration.
+  if (isPendingStudent && location.pathname === '/dashboard') {
+    return children;
+  }
+
+  if (isLocked) {
+    return <Navigate to="/payments?locked=true" replace />;
   }
 
   if (isChecking) {

@@ -238,8 +238,8 @@ const Header = ({ isDarkMode: propDarkMode, toggleDarkMode: propToggleDarkMode }
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;1,9..144,400&family=Inter:wght@400;500;600;700;800&display=swap');
 
-        .mh-header { position:fixed; top:0; left:0; right:0; z-index:1000; height:76px; padding:0 clamp(16px,3vw,32px); background:var(--bar); backdrop-filter:blur(22px) saturate(1.6); -webkit-backdrop-filter:blur(22px) saturate(1.6); border-bottom:1px solid var(--border); font-family:'Inter',system-ui,sans-serif; transition:height .4s cubic-bezier(.2,.8,.2,1), box-shadow .4s, background .4s; }
-        .mh-header.scrolled { height:68px; box-shadow:0 18px 40px -22px rgba(0,0,0,.45); }
+        .mh-header { position:fixed; top:0; left:0; right:0; z-index:1000; height:76px; padding:0 clamp(16px,3vw,32px); background:var(--bar); backdrop-filter:blur(22px) saturate(1.6); -webkit-backdrop-filter:blur(22px) saturate(1.6); border-bottom:0; font-family:'Inter',system-ui,sans-serif; transition:height .4s cubic-bezier(.2,.8,.2,1), box-shadow .4s, background .4s; }
+        .mh-header.scrolled { height:68px; background:var(--bar-solid); color:var(--text); box-shadow:0 18px 40px -22px rgba(0,0,0,.45); }
         .mh-header::before { content:''; position:absolute; left:0; right:0; top:0; height:1px; background:linear-gradient(90deg,transparent,var(--gold),transparent); opacity:.7; }
         .mh-progress { position:absolute; left:0; bottom:-1px; height:2px; background:linear-gradient(90deg,var(--primary),var(--accent),var(--gold)); transition:width .12s linear; border-radius:0 2px 2px 0; box-shadow:0 0 12px var(--glow); }
         .mh-inner { max-width:1440px; height:100%; margin:0 auto; display:flex; align-items:center; gap:20px; }

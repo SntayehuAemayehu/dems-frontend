@@ -38,8 +38,8 @@ const Register = () => {
     phone: '',
     password: '',
     confirm_password: '',
-    role: 'STUDENT',
     department: '',
+    registration_type: 'FRESH',
     year: '',
     semester: '',
   });
@@ -96,21 +96,22 @@ const Register = () => {
 
   // ✅ Handle role changes
   useEffect(() => {
-    if (['STUDENT', 'TEACHER', 'DEPT_HEAD'].includes(formData.role)) {
-      if (departments.length === 0 && !loadingDepartments && !departmentError) {
-        fetchDepartments();
-      }
-    } else {
-      setFormData(prev => ({ ...prev, department: '', year: '', semester: '' }));
+    if (departments.length === 0 && !loadingDepartments && !departmentError) {
+      fetchDepartments();
     }
-  }, [formData.role, departments.length, loadingDepartments, departmentError, fetchDepartments]);
+  }, [departments.length, loadingDepartments, departmentError, fetchDepartments]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData({ ...formData, [name]: value });
 
-    if (name === 'role' && !['STUDENT', 'TEACHER', 'DEPT_HEAD'].includes(value)) {
-      setFormData(prev => ({ ...prev, department: '', year: '', semester: '' }));
+    if (name === 'registration_type') {
+      setFormData(prev => ({
+        ...prev,
+        registration_type: value,
+        year: value === 'FRESH' ? '' : prev.year,
+        semester: value === 'FRESH' ? '' : prev.semester,
+      }));
     }
   };
 
@@ -150,15 +151,15 @@ const Register = () => {
     if (formData.password !== formData.confirm_password) { toast.error('Passwords do not match'); setIsLoading(false); return; }
 
     // Validation for Department
-    if (['STUDENT', 'TEACHER', 'DEPT_HEAD'].includes(formData.role) && !formData.department) {
+    if (formData.registration_type === 'SENIOR' && !formData.department) {
       toast.error('Please select a department');
       setIsLoading(false);
       return;
     }
 
     // Validation for Year and Semester (only students)
-    if (formData.role === 'STUDENT' && !formData.year) { toast.error('Please select your year'); setIsLoading(false); return; }
-    if (formData.role === 'STUDENT' && !formData.semester) { toast.error('Please select your semester'); setIsLoading(false); return; }
+    if (formData.registration_type === 'SENIOR' && !formData.year) { toast.error('Please select your year'); setIsLoading(false); return; }
+    if (formData.registration_type === 'SENIOR' && !formData.semester) { toast.error('Please select your semester'); setIsLoading(false); return; }
 
     try {
       let departmentValue = formData.department;
@@ -167,26 +168,25 @@ const Register = () => {
         if (selectedDept) departmentValue = selectedDept.name;
       }
 
-      const registrationData = {
-        full_name: formData.full_name,
-        email: formData.email,
-        phone: formData.phone,
-        password: formData.password,
-        confirm_password: formData.confirm_password,
-        role: formData.role,
-        department: departmentValue,
-      };
-
-      // Only add year and semester if the user is a student
-      if (formData.role === 'STUDENT') {
-        registrationData.year = formData.year;
-        registrationData.semester = formData.semester;
+      const registrationData = new FormData();
+      registrationData.append('full_name', formData.full_name);
+      registrationData.append('email', formData.email);
+      registrationData.append('phone', formData.phone);
+      registrationData.append('password', formData.password);
+      registrationData.append('confirm_password', formData.confirm_password);
+      registrationData.append('department', departmentValue);
+      registrationData.append('registration_type', formData.registration_type);
+      if (formData.registration_type === 'SENIOR') {
+        registrationData.append('year', formData.year);
+        registrationData.append('semester', formData.semester);
       }
 
       console.log('📝 Registration data:', registrationData);
-      await api.post('/auth/register/', registrationData);
+      await api.post('/auth/register/', registrationData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
 
-      toast.success('Registration successful! Please login.');
+      toast.success('Registration submitted! Wait for Finance and Registrar approval.');
       navigate('/login');
     } catch (error) {
       console.error('❌ Registration error:', error);
@@ -379,27 +379,21 @@ const Register = () => {
                   </div>
                 </motion.div>
 
-                {/* Role */}
+                {/* Student type */}
                 <motion.div variants={itemVariants} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={{ fontSize: '14px', fontWeight: 500, color: '#334155' }}>Role *</label>
-                  <select
-                    name="role" value={formData.role} onChange={handleChange}
-                    style={{ width: '100%', padding: '12px 16px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', background: 'white', transition: 'all 0.3s ease', outline: 'none', boxSizing: 'border-box' }}
-                    onFocus={(e) => { e.currentTarget.style.borderColor = '#3b82f6'; e.currentTarget.style.boxShadow = '0 0 0 4px rgba(59,130,246,0.12)'; }}
-                    onBlur={(e) => { e.currentTarget.style.borderColor = '#e2e8f0'; e.currentTarget.style.boxShadow = 'none'; }}
-                  >
-                    <option value="STUDENT">Student</option>
-                    <option value="TEACHER">Teacher</option>
-                    <option value="DEPT_HEAD">Department Head</option>
-                    <option value="REGISTRAR">Registrar</option>
-                    <option value="FINANCE">Finance</option>
-                    <option value="ADMIN">Admin</option>
-                  </select>
+                    <label style={{ fontSize: '14px', fontWeight: 500, color: '#334155' }}>Student Type *</label>
+                    <select
+                      name="registration_type" value={formData.registration_type} onChange={handleChange} required
+                      style={{ width: '100%', padding: '12px 16px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', background: 'white', outline: 'none', boxSizing: 'border-box' }}
+                    >
+                      <option value="FRESH">Freshman</option>
+                      <option value="SENIOR">Senior / Continuing Student</option>
+                    </select>
                 </motion.div>
 
-                {/* ✅ Department - shows for STUDENT, TEACHER, and DEPT_HEAD */}
+                {/* Department is only needed for continuing students */}
                 <AnimatePresence>
-                  {['STUDENT', 'TEACHER', 'DEPT_HEAD'].includes(formData.role) && (
+                  {formData.registration_type === 'SENIOR' && (
                     <motion.div
                       key="department-field"
                       initial={{ opacity: 0, height: 0 }}
@@ -462,9 +456,9 @@ const Register = () => {
                   )}
                 </AnimatePresence>
 
-                {/* ✅ Year and Semester - ONLY visible when role is STUDENT */}
+                {/* ✅ Year and Semester - hidden for Freshman */}
                 <AnimatePresence>
-                  {formData.role === 'STUDENT' && (
+                  {formData.registration_type === 'SENIOR' && (
                     <motion.div
                       key="student-fields"
                       initial={{ opacity: 0, height: 0 }}

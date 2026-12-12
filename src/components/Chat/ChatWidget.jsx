@@ -7,11 +7,12 @@ import { Modal } from 'antd';
 import {
   MessageSquare, X, Send, Users, User, RefreshCw, ChevronLeft,
   Plus, Search, UserPlus, Loader, Trash2, Pencil, Check, CheckCheck,
-  Paperclip, Image as ImageIcon, Smile, MoreVertical, ArrowDown, ArrowRight,
+  Paperclip, FileText, Download, Smile, MoreVertical, ArrowDown, ArrowRight,
   Maximize2, Minimize2, Phone, PhoneOff, Video, Mic, MicOff, Camera, CameraOff,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api, { getAllPages, getWebSocketUrl } from '../../api/api';
+import api, { getAllPages, getMediaUrl, getWebSocketUrl } from '../../api/api';
+import { downloadCourseFile } from '../../utils/courseFiles';
 
 // ---------- small helpers ----------
 const sameDay = (a, b) => {
@@ -36,6 +37,12 @@ const formatTime = (iso) => {
   const d = new Date(iso);
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
+
+const formatFileSize = (size) => (
+  size < 1024 * 1024
+    ? `${Math.max(1, Math.round(size / 1024))} KB`
+    : `${(size / (1024 * 1024)).toFixed(1)} MB`
+);
 
 const formatRelative = (iso) => {
   if (!iso) return '';
@@ -73,6 +80,13 @@ const apiErrorMessage = (error, fallback) => {
 
 const contactIdOf = (contact) => contact?.user?.id ?? contact?.user ?? contact?.id;
 
+const getChatMediaUrl = (file) => {
+  const apiBase = new URL(api.defaults.baseURL, window.location.origin);
+  const fileUrl = new URL(getMediaUrl(file), apiBase);
+  if (fileUrl.pathname.startsWith('/media/')) fileUrl.origin = apiBase.origin;
+  return fileUrl.href;
+};
+
 // =========================================================
 //  CHAT WIDGET
 // =========================================================
@@ -92,6 +106,8 @@ const ChatWidget = () => {
   const [messages, setMessages] = useState([]);
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [messageInput, setMessageInput] = useState('');
+  const [pendingAttachment, setPendingAttachment] = useState(null);
+  const [pendingAttachmentPreviewUrl, setPendingAttachmentPreviewUrl] = useState('');
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
@@ -157,13 +173,25 @@ const ChatWidget = () => {
   incomingCallRef.current = incomingCall;
 
   useEffect(() => {
+    if (!pendingAttachment?.type.startsWith('image/')) {
+      setPendingAttachmentPreviewUrl('');
+      return undefined;
+    }
+
+    const previewUrl = URL.createObjectURL(pendingAttachment);
+    setPendingAttachmentPreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [pendingAttachment]);
+
+  useEffect(() => {
     callStatusRef.current = callStatus;
   }, [callStatus]);
 
   // keep selected room id in a ref for polling
   useEffect(() => {
     selectedRoomIdRef.current = selectedRoom?.id ?? null;
-  }, [selectedRoom]);
+    setPendingAttachment(null);
+  }, [selectedRoom?.id]);
 
   const sendCallSignal = useCallback((signal) => {
     const socket = callSocketRef.current;
@@ -1028,10 +1056,10 @@ const ChatWidget = () => {
     }
   }, []);
 
-  const uploadAttachment = useCallback(async (file) => {
+  const uploadAttachment = useCallback(async (file, caption = '') => {
     if (!file || !selectedRoom) return;
     const form = new FormData();
-    form.append('content', file.name);
+    form.append('content', caption.trim() || file.name);
     form.append('message_type', file.type.startsWith('image/') ? 'IMAGE' : 'FILE');
     form.append('file', file);
     setSending(true);
@@ -1041,12 +1069,31 @@ const ChatWidget = () => {
       });
       setMessages((prev) => [...(prev || []), res.data]);
       scrollToBottom();
+      return true;
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to upload');
+      toast.error(apiErrorMessage(err, 'Failed to upload attachment.'));
+      return false;
     } finally {
       setSending(false);
     }
   }, [selectedRoom, scrollToBottom]);
+
+  const sendAttachment = useCallback(async () => {
+    if (!pendingAttachment || sending) return;
+    const sent = await uploadAttachment(pendingAttachment, messageInput);
+    if (sent) {
+      setPendingAttachment(null);
+      setMessageInput('');
+    }
+  }, [messageInput, pendingAttachment, sending, uploadAttachment]);
+
+  const downloadAttachment = useCallback(async (message) => {
+    try {
+      await downloadCourseFile(getChatMediaUrl(message.file), message.content);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not download this attachment.'));
+    }
+  }, []);
 
   // Keep unread counts fresh while closed; pause network polling in hidden tabs.
   useEffect(() => {
@@ -2179,23 +2226,54 @@ const ChatWidget = () => {
                           ) : (
                             <>
                               {msg.message_type === 'IMAGE' && msg.file && (
-                                <img
-                                  src={msg.file}
-                                  alt="attachment"
-                                  loading="lazy"
-                                  decoding="async"
-                                  style={{ maxWidth: '100%', borderRadius: 8, marginBottom: 4 }}
-                                />
+                                <>
+                                  <img
+                                    src={getChatMediaUrl(msg.file)}
+                                    alt={msg.content || 'Image attachment'}
+                                    loading="lazy"
+                                    decoding="async"
+                                    style={{ maxWidth: '100%', borderRadius: 8, marginBottom: 4 }}
+                                  />
+                                  {msg.content && (
+                                    <div style={{ fontSize: 12, marginBottom: 2 }}>{msg.content}</div>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadAttachment(msg)}
+                                    style={{
+                                      display: 'flex', alignItems: 'center', gap: 5,
+                                      border: 0, padding: '4px 0', background: 'transparent',
+                                      color: 'inherit', cursor: 'pointer', fontSize: 11,
+                                    }}
+                                  >
+                                    <Download size={13} /> Download image
+                                  </button>
+                                </>
                               )}
                               {msg.message_type === 'FILE' && msg.file && (
-                                <a
-                                  href={msg.file}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  style={{ color: 'inherit', textDecoration: 'underline' }}
-                                >
-                                  📎 {msg.content}
-                                </a>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                  <a
+                                    href={getChatMediaUrl(msg.file)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{ color: 'inherit', textDecoration: 'underline' }}
+                                  >
+                                    📎 {msg.content}
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadAttachment(msg)}
+                                    aria-label={`Download ${msg.content || 'attachment'}`}
+                                    title="Download attachment"
+                                    style={{
+                                      display: 'inline-flex', alignItems: 'center',
+                                      border: 0, padding: 2, background: 'transparent',
+                                      color: 'inherit', cursor: 'pointer',
+                                    }}
+                                  >
+                                    <Download size={15} />
+                                  </button>
+                                </div>
                               )}
                               {msg.message_type === 'TEXT' && <span>{msg.content}</span>}
                               <div style={{
@@ -2285,63 +2363,116 @@ const ChatWidget = () => {
           {/* input */}
           <div style={{
             padding: 10, borderTop: '1px solid #e2e8f0',
-            display: 'flex', gap: 6, alignItems: 'center',
+            display: 'flex', flexDirection: 'column', gap: 8,
             background: '#fff', flexShrink: 0,
           }}>
-            <label style={{ ...iconBtnStyle('#64748b'), cursor: 'pointer' }} title="Attach">
-              <Paperclip size={18} />
+            {pendingAttachment && (
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: 10,
+                padding: 8, borderRadius: 12, background: '#f1f5f9',
+              }}>
+                {pendingAttachmentPreviewUrl ? (
+                  <img
+                    src={pendingAttachmentPreviewUrl}
+                    alt=""
+                    style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8 }}
+                  />
+                ) : (
+                  <div style={{
+                    width: 48, height: 48, display: 'flex', alignItems: 'center',
+                    justifyContent: 'center', borderRadius: 8, color: '#2563eb',
+                    background: '#dbeafe',
+                  }}>
+                    <FileText size={23} />
+                  </div>
+                )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    fontSize: 12, fontWeight: 600, color: '#1e293b',
+                  }}>
+                    {pendingAttachment.name}
+                  </div>
+                  <div style={{ marginTop: 3, fontSize: 11, color: '#64748b' }}>
+                    Ready to send · {formatFileSize(pendingAttachment.size)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingAttachment(null)}
+                  aria-label="Remove attachment"
+                  title="Remove attachment"
+                  style={{
+                    border: 0, padding: 5, borderRadius: 6, background: 'transparent',
+                    color: '#64748b', cursor: 'pointer',
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <label style={{ ...iconBtnStyle('#64748b'), cursor: 'pointer' }} title="Attach">
+                <Paperclip size={18} />
+                <input
+                  type="file"
+                  hidden
+                  accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.zip"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f && f.size > 20 * 1024 * 1024) {
+                      toast.error('Files must be 20 MB or smaller.');
+                    } else if (f) {
+                      setPendingAttachment(f);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+
               <input
-                type="file"
-                hidden
-                accept="image/*,.pdf,.doc,.docx,.zip"
+                ref={inputRef}
+                type="text"
+                value={messageInput}
                 onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) uploadAttachment(f);
-                  e.target.value = '';
+                  setMessageInput(e.target.value);
+                  sendTyping(true);
+                  clearTimeout(typingTimeoutRef.current);
+                  typingTimeoutRef.current = setTimeout(() => sendTyping(false), 1200);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (pendingAttachment) sendAttachment();
+                    else sendMessage();
+                  }
+                }}
+                placeholder="Type a message..."
+                style={{
+                  flex: 1,                 padding: '8px 10px',
+                  border: '1px solid #e2e8f0', borderRadius: 20,
+                  fontSize: 13, outline: 'none', background: '#f8fafc',
                 }}
               />
-            </label>
 
-            <input
-              ref={inputRef}
-              type="text"
-              value={messageInput}
-              onChange={(e) => {
-                setMessageInput(e.target.value);
-                sendTyping(true);
-                clearTimeout(typingTimeoutRef.current);
-                typingTimeoutRef.current = setTimeout(() => sendTyping(false), 1200);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  sendMessage();
-                }
-              }}
-              placeholder="Type a message..."
-              style={{
-                flex: 1,                 padding: '8px 10px',
-                border: '1px solid #e2e8f0', borderRadius: 20,
-                fontSize: 13, outline: 'none', background: '#f8fafc',
-              }}
-            />
-
-            <button
-              onClick={() => sendMessage()}
-              disabled={sending || !messageInput.trim()}
-              style={{
-                width: 36, height: 36, borderRadius: '50%', border: 'none',
-                background: sending || !messageInput.trim()
-                  ? '#cbd5e1'
-                  : 'linear-gradient(135deg, #2563eb, #7c3aed)',
-                color: '#fff',
-                cursor: sending || !messageInput.trim() ? 'not-allowed' : 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}
-              title="Send"
-            >
-              <Send size={16} />
-            </button>
+              <button
+                onClick={() => (pendingAttachment ? sendAttachment() : sendMessage())}
+                disabled={sending || (!pendingAttachment && !messageInput.trim())}
+                style={{
+                  width: 36, height: 36, borderRadius: '50%', border: 'none',
+                  background: sending || (!pendingAttachment && !messageInput.trim())
+                    ? '#cbd5e1'
+                    : 'linear-gradient(135deg, #2563eb, #7c3aed)',
+                  color: '#fff',
+                  cursor: sending || (!pendingAttachment && !messageInput.trim()) ? 'not-allowed' : 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                }}
+                title={pendingAttachment ? 'Send attachment' : 'Send'}
+              >
+                <Send size={16} />
+              </button>
+            </div>
           </div>
           </div>
         ) : (

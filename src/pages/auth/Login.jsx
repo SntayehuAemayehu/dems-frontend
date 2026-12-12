@@ -83,18 +83,6 @@ const Login = () => {
     try {
       const result = await dispatch(login(formData)).unwrap();
 
-      // ✅ CHECK IF STUDENT IS LOCKED
-      if (result?.status === 'LOCKED' || result?.is_locked === true) {
-        if (result.access) localStorage.setItem('access_token', result.access);
-        if (result.refresh) localStorage.setItem('refresh_token', result.refresh);
-        if (result.user) localStorage.setItem('user', JSON.stringify(result.user));
-        if (result.user?.role) localStorage.setItem('user_role', result.user.role);
-
-        toast.error(`🔒 ${result.message || 'Your account is locked. Please make payment.'}`);
-        navigate('/payments?locked=true');
-        return;
-      }
-
       toast.success('Login successful!');
 
       const role = result.user?.role;

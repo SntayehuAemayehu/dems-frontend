@@ -18,24 +18,50 @@ const buttonStyle = {
 const RegistrarResults = () => {
   const navigate = useNavigate();
   const [results, setResults] = useState([]);
+  const [transcriptCandidates, setTranscriptCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedDepartment, setSelectedDepartment] = useState(null);
   const [selectedYear, setSelectedYear] = useState(null);
   const [selectedEnrollmentIds, setSelectedEnrollmentIds] = useState([]);
   const [issuingEnrollment, setIssuingEnrollment] = useState(null);
   const [issuingSelected, setIssuingSelected] = useState(false);
+  const [issuingTranscriptStudentId, setIssuingTranscriptStudentId] = useState(null);
 
   const fetchResults = useCallback(async () => {
     try {
       setLoading(true);
       const { data } = await api.get('/auth/registrar/sent-results/');
       setResults(data.results || []);
+      try {
+        const transcriptResponse = await api.get('/certificates/registrar/transcripts/eligible/');
+        setTranscriptCandidates(transcriptResponse.data.results || []);
+      } catch (transcriptError) {
+        toast.error(
+          transcriptError.response?.data?.error
+            || 'Could not load transcript eligibility.',
+        );
+      }
     } catch (error) {
       toast.error(error.response?.data?.error || 'Could not load results sent by departments.');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const generateTranscript = async (student) => {
+    setIssuingTranscriptStudentId(student.student_id);
+    try {
+      await api.post(`/certificates/students/${student.student_id}/transcript/generate/`);
+      setTranscriptCandidates((current) => current.filter(
+        (candidate) => candidate.student_id !== student.student_id,
+      ));
+      toast.success(`Consolidated transcript issued for ${student.student_name}.`);
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not generate the transcript.');
+    } finally {
+      setIssuingTranscriptStudentId(null);
+    }
+  };
 
   useEffect(() => {
     fetchResults();
@@ -240,6 +266,54 @@ const RegistrarResults = () => {
             <span><strong style={{ display: 'block', fontSize: 21, color: '#0f172a' }}>{metric.value}</strong><small style={{ color: '#64748b' }}>{metric.label}</small></span>
           </div>
         ))}
+      </section>
+
+      <section style={{ marginBottom: 20, padding: 20, border: '1px solid #e2e8f0', borderRadius: 18, background: '#fff', boxShadow: '0 8px 26px rgba(15,23,42,.05)' }}>
+        <div style={{ marginBottom: 12 }}>
+          <h2 style={{ margin: 0, color: '#0f172a', fontSize: 18 }}>Final Program Transcripts</h2>
+          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>
+            Students appear here after reaching their department’s final semester and receiving all course certificates.
+          </p>
+        </div>
+        {transcriptCandidates.length === 0 ? (
+          <p style={{ margin: 0, color: '#64748b' }}>No students are currently eligible for a consolidated transcript.</p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead style={{ background: '#f8fafc', color: '#64748b', fontSize: 12, textTransform: 'uppercase' }}>
+                <tr>
+                  {['Student', 'Student ID', 'Department', 'Completed Courses', 'Action'].map((label) => (
+                    <th key={label} style={{ padding: '10px 12px', textAlign: 'left' }}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {transcriptCandidates.map((student) => (
+                  <tr key={student.student_id} style={{ borderTop: '1px solid #e2e8f0' }}>
+                    <td style={{ padding: '12px', color: '#0f172a', fontWeight: 600 }}>
+                      {student.student_name}
+                      <div style={{ color: '#64748b', fontSize: 12, fontWeight: 400 }}>{student.email}</div>
+                    </td>
+                    <td style={{ padding: '12px', color: '#475569' }}>{student.student_number || '—'}</td>
+                    <td style={{ padding: '12px', color: '#475569' }}>{student.department || '—'}</td>
+                    <td style={{ padding: '12px', color: '#475569' }}>{student.completed_courses}</td>
+                    <td style={{ padding: '12px' }}>
+                      <button
+                        type="button"
+                        onClick={() => generateTranscript(student)}
+                        disabled={issuingTranscriptStudentId !== null}
+                        style={{ ...buttonStyle, background: '#0f766e', color: '#fff', opacity: issuingTranscriptStudentId !== null ? 0.6 : 1 }}
+                      >
+                        <Award size={15} />
+                        {issuingTranscriptStudentId === student.student_id ? 'Generating…' : 'Generate Transcript'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {loading ? <p style={{ color: '#64748b' }}>Loading results…</p> : departmentGroups.length === 0 ? (

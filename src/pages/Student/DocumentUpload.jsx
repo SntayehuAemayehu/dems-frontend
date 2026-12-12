@@ -18,6 +18,7 @@ const DocumentUpload = () => {
   const [hasNotification, setHasNotification] = useState(false);
   const [studentName, setStudentName] = useState('');
   const [existingDocuments, setExistingDocuments] = useState({
+    registration_document: false,
     grade_8_certificate: false,
     grade_12_certificate: false,
     transcript: false,
@@ -27,8 +28,12 @@ const DocumentUpload = () => {
   const [isEnrolled, setIsEnrolled] = useState(false);
   const [documentsStatus, setDocumentsStatus] = useState('NOT_SUBMITTED');
   const [documentsRejectionReason, setDocumentsRejectionReason] = useState('');
+  const [registrationType, setRegistrationType] = useState('FRESH');
+  const [cgpa, setCgpa] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState('PENDING');
   
   const [files, setFiles] = useState({
+    registration_document: null,
     grade_8_certificate: null,
     grade_12_certificate: null,
     transcript: null,
@@ -36,6 +41,7 @@ const DocumentUpload = () => {
   });
   
   const [fileNames, setFileNames] = useState({
+    registration_document: '',
     grade_8_certificate: '',
     grade_12_certificate: '',
     transcript: '',
@@ -43,6 +49,7 @@ const DocumentUpload = () => {
   });
   
   const [fileErrors, setFileErrors] = useState({
+    registration_document: '',
     grade_8_certificate: '',
     grade_12_certificate: '',
     transcript: '',
@@ -57,18 +64,33 @@ const DocumentUpload = () => {
         const response = await api.get('/auth/profile/student/');
         const data = response.data;
         console.log('📄 Student Profile:', data);
+        const hasUploadedDocuments = [
+          data.registration_document,
+          data.grade_8_certificate,
+          data.grade_12_certificate,
+          data.transcript,
+          data.other_documents,
+        ].some(Boolean);
+        const profileDocumentsStatus = data.documents_status || (
+          data.documents_verified ? 'APPROVED' : data.documents_submitted ? 'PENDING' : 'NOT_SUBMITTED'
+        );
+        const effectiveDocumentsStatus = profileDocumentsStatus === 'PENDING' && !hasUploadedDocuments
+          ? 'NOT_SUBMITTED'
+          : profileDocumentsStatus;
         
         setStudentName(data.user?.full_name || 'Student');
         setHasNotification(data.notification_sent || false);
         setDocumentsVerified(data.documents_verified || false);
         setIsEnrolled(data.is_enrolled || false);
-        setDocumentsStatus(data.documents_status || (
-          data.documents_verified ? 'APPROVED' : data.documents_submitted ? 'PENDING' : 'NOT_SUBMITTED'
-        ));
+        setDocumentsStatus(effectiveDocumentsStatus);
         setDocumentsRejectionReason(data.documents_rejection_reason || '');
+        setRegistrationType(data.registration_type || 'FRESH');
+        setCgpa(Number(data.cgpa) === 0 && !hasUploadedDocuments ? '' : (data.cgpa ?? ''));
+        setPaymentStatus(data.payment_status || 'PENDING');
         
         // Check existing documents
         setExistingDocuments({
+          registration_document: !!data.registration_document,
           grade_8_certificate: !!data.grade_8_certificate,
           grade_12_certificate: !!data.grade_12_certificate,
           transcript: !!data.transcript,
@@ -76,13 +98,13 @@ const DocumentUpload = () => {
         });
         
         // A rejected submission remains marked as submitted, but it can be replaced.
-        if (data.documents_status === 'PENDING') {
+        if (effectiveDocumentsStatus === 'PENDING') {
           toast.info('📄 Your documents have already been submitted and are pending verification.', {
             duration: 5000,
           });
         }
 
-        if (data.documents_status === 'REJECTED') {
+        if (effectiveDocumentsStatus === 'REJECTED') {
           toast.error('Your documents were rejected. Review the Registrar’s reason and upload corrected documents.', {
             duration: 7000,
           });
@@ -114,13 +136,12 @@ const DocumentUpload = () => {
 
   const validateFile = (file) => {
     const maxSize = 10 * 1024 * 1024; // 10MB
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf'];
-    
+    const allowedTypes = ['application/pdf'];
     if (file.size > maxSize) {
       return 'File size exceeds 10MB limit';
     }
-    if (!allowedTypes.includes(file.type)) {
-      return 'Invalid file type. Please upload JPG, PNG, or PDF.';
+    if (!allowedTypes.includes(file.type) || !file.name.toLowerCase().endsWith('.pdf')) {
+      return 'Invalid file type. Please upload one PDF file.';
     }
     return null;
   };
@@ -147,29 +168,35 @@ const DocumentUpload = () => {
     setFiles({ ...files, [field]: null });
     setFileNames({ ...fileNames, [field]: '' });
     setFileErrors({ ...fileErrors, [field]: '' });
-    const input = document.getElementById(`file-${field}`);
+    const input = window.document.getElementById(`file-${field}`);
     if (input) input.value = '';
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (paymentStatus !== 'VERIFIED') {
+      toast.error('Finance must verify your payment before you can upload documents.');
+      return;
+    }
+
     if (documentsStatus === 'PENDING' || documentsStatus === 'APPROVED' || documentsVerified) {
       toast.error('Documents cannot be uploaded while review is pending or after approval.');
       return;
     }
 
-    // Check if any files are uploaded
-    const hasFiles = Object.values(files).some(f => f !== null);
-    if (!hasFiles) {
-      toast.error('Please upload at least one document');
+    const missingDocuments = documentFields
+      .filter((field) => field.required)
+      .some((field) => !files[field.key] && (documentsStatus === 'REJECTED' || !existingDocuments[field.key]));
+    if (missingDocuments) {
+      toast.error('Please upload all required documents');
       return;
     }
 
-    // Check for errors
-    const hasErrors = Object.values(fileErrors).some(err => err !== '');
-    if (hasErrors) {
-      toast.error('Please fix the file errors before submitting');
+    if (registrationType !== 'FRESH' && (
+      cgpa === '' || !Number.isFinite(Number(cgpa)) || Number(cgpa) < 0 || Number(cgpa) > 9.99
+    )) {
+      toast.error('Please enter a valid CGPA');
       return;
     }
 
@@ -177,11 +204,12 @@ const DocumentUpload = () => {
     setUploadProgress(0);
 
     const formData = new FormData();
-    Object.keys(files).forEach(key => {
-      if (files[key]) {
-        formData.append(key, files[key]);
-      }
+    documentFields.forEach(({ key }) => {
+      if (files[key]) formData.append(key, files[key]);
     });
+    if (registrationType !== 'FRESH') {
+      formData.append('cgpa', cgpa);
+    }
 
     try {
       const response = await api.post('/auth/documents/upload/', formData, {
@@ -200,15 +228,17 @@ const DocumentUpload = () => {
       setDocumentsRejectionReason('');
       setExistingDocuments((previous) => ({
         ...previous,
-        ...Object.fromEntries(Object.keys(files).filter((key) => files[key]).map((key) => [key, true])),
+        ...Object.fromEntries(documentFields.filter(({ key }) => files[key]).map(({ key }) => [key, true])),
       }));
       setFiles({
+        registration_document: null,
         grade_8_certificate: null,
         grade_12_certificate: null,
         transcript: null,
         other_documents: null,
       });
       setFileNames({
+        registration_document: '',
         grade_8_certificate: '',
         grade_12_certificate: '',
         transcript: '',
@@ -240,37 +270,42 @@ const DocumentUpload = () => {
     }
   };
 
-  const documentFields = [
-    { 
-      key: 'grade_8_certificate', 
-      label: 'Grade 8 Certificate', 
-      required: false,
-      description: 'Upload your Grade 8 completion certificate',
-    },
-    { 
-      key: 'grade_12_certificate', 
-      label: 'Grade 12 Certificate', 
-      required: true,
-      description: 'Upload your Grade 12 completion certificate (Required)',
-    },
-    { 
-      key: 'transcript', 
-      label: 'Academic Transcript', 
-      required: true,
-      description: 'Upload your academic transcript (Required)',
-    },
-    { 
-      key: 'other_documents', 
-      label: 'Other Documents', 
-      required: false,
-      description: 'Upload any additional documents (Optional)',
-    },
-  ];
+  const isNonFreshman = registrationType !== 'FRESH';
+  const documentFields = isNonFreshman
+    ? [{
+        key: 'registration_document',
+        label: 'Combined Supporting Documents PDF',
+        required: true,
+        description: 'Combine your supporting documents into one PDF',
+      }]
+    : [
+        {
+          key: 'grade_8_certificate',
+          label: 'Grade 8 Certificate',
+          required: true,
+          description: 'Upload your Grade 8 Certificate',
+        },
+        {
+          key: 'grade_12_certificate',
+          label: 'Grade 12 Certificate',
+          required: true,
+          description: 'Upload your Grade 12 Certificate',
+        },
+        {
+          key: 'transcript',
+          label: 'Transcript',
+          required: true,
+          description: 'Upload your academic transcript',
+        },
+      ];
 
   // Check if all required documents are uploaded
   const requiredUploaded = documentFields
-    .filter(f => f.required)
-    .every(f => files[f.key] !== null || existingDocuments[f.key]);
+    .filter((field) => field.required)
+    .every((field) => !!files[field.key] || (documentsStatus !== 'REJECTED' && !!existingDocuments[field.key]));
+  const uploadedRequiredCount = documentFields
+    .filter((field) => field.required && (files[field.key] || (documentsStatus !== 'REJECTED' && existingDocuments[field.key])))
+    .length;
 
   if (loading) {
     return (
@@ -451,6 +486,21 @@ const DocumentUpload = () => {
         }
       `}</style>
 
+      {paymentStatus !== 'VERIFIED' && (
+        <div style={{
+          background: '#eff6ff',
+          padding: '18px 20px',
+          borderRadius: '12px',
+          border: '1px solid #bfdbfe',
+          marginBottom: '24px',
+        }}>
+          <strong style={{ color: '#1e40af' }}>Finance verification required</strong>
+          <p style={{ margin: '6px 0 0', color: '#1e3a8a', fontSize: '14px' }}>
+            You can submit your required documents after Finance verifies your payment.
+          </p>
+        </div>
+      )}
+
       {/* Header */}
       <div style={{ marginBottom: '32px' }}>
         <h1 style={{
@@ -511,7 +561,7 @@ const DocumentUpload = () => {
           <span> Please correct the documents listed below and upload them again for review.</span>
           {documentsRejectionReason && (
             <p style={{ margin: '8px 0 0', fontSize: '14px' }}>
-              Registrar’s reason: {documentsRejectionReason}
+              Registrar’s comment: {documentsRejectionReason}
             </p>
           )}
         </div>
@@ -588,6 +638,36 @@ const DocumentUpload = () => {
         </div>
       )}
 
+      {isNonFreshman && paymentStatus === 'VERIFIED' && (
+        <div style={{
+          marginBottom: '20px',
+          maxWidth: '360px',
+        }}>
+          <label style={{ display: 'block', fontWeight: 600, color: '#334155' }}>
+            CGPA *
+            <input
+              type="number"
+              min="0"
+              max="9.99"
+              step="0.01"
+              value={cgpa}
+              onChange={(e) => setCgpa(e.target.value)}
+              placeholder="Enter your previous CGPA"
+              required
+              style={{
+                display: 'block',
+                width: '100%',
+                marginTop: '6px',
+                padding: '12px',
+                border: '2px solid #e2e8f0',
+                borderRadius: '8px',
+                boxSizing: 'border-box',
+              }}
+            />
+          </label>
+        </div>
+      )}
+
       {/* Document Upload Form */}
       <form onSubmit={handleSubmit}>
         <div style={{
@@ -614,8 +694,8 @@ const DocumentUpload = () => {
                 id={`file-${field.key}`}
                 style={{ display: 'none' }}
                 onChange={(e) => handleFileChange(e, field.key)}
-                accept=".pdf,.jpg,.jpeg,.png"
-                disabled={uploading}
+                accept=".pdf,application/pdf"
+                disabled={uploading || paymentStatus !== 'VERIFIED'}
               />
 
               {fileErrors[field.key] && (
@@ -699,7 +779,7 @@ const DocumentUpload = () => {
                     {field.description}
                   </p>
                   <p style={{ fontSize: '11px', color: '#94a3b8', margin: '4px 0 12px 0' }}>
-                    PDF, JPG, PNG (Max 10MB)
+                    PDF (Max 10MB)
                   </p>
                   <label
                     htmlFor={`file-${field.key}`}
@@ -797,7 +877,12 @@ const DocumentUpload = () => {
           </button>
           <button
             type="submit"
-            disabled={uploading || !requiredUploaded}
+            disabled={
+              uploading ||
+              !requiredUploaded ||
+              paymentStatus !== 'VERIFIED' ||
+              (isNonFreshman && (cgpa === '' || !Number.isFinite(Number(cgpa)) || Number(cgpa) > 9.99))
+            }
             style={{
               flex: 2,
               padding: '12px 24px',
@@ -854,11 +939,9 @@ const DocumentUpload = () => {
           color: '#64748b',
         }}>
           <span>
-            {Object.values(files).filter(f => f !== null).length + Object.values(existingDocuments).filter(v => v === true).length} of {documentFields.length} documents processed
+            {uploadedRequiredCount} of {documentFields.length} documents processed
             {!requiredUploaded && 
-              ' • ' + (documentFields.filter(f => f.required).length - 
-                (Object.values(files).filter((f, i) => f !== null && documentFields[i].required).length + 
-                 Object.values(existingDocuments).filter((v, i) => v === true && documentFields[i].required).length)) + ' required documents remaining'
+              ' • ' + (documentFields.filter(f => f.required).length - uploadedRequiredCount) + ' required documents remaining'
             }
           </span>
         </div>

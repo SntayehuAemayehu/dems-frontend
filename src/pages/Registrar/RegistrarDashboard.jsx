@@ -37,9 +37,14 @@ const RegistrarDashboard = () => {
   const [filterStatus, setFilterStatus] = useState('all');
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [documentRejectionReason, setDocumentRejectionReason] = useState('');
   const [isUsingSampleData, setIsUsingSampleData] = useState(false);
   const [dataSource, setDataSource] = useState('none');
   const [activeBatchAction, setActiveBatchAction] = useState('');
+  const [semesterRegistrations, setSemesterRegistrations] = useState([]);
+  const [semesterRegistrationTerm, setSemesterRegistrationTerm] = useState(null);
+  const [loadingSemesterRegistrations, setLoadingSemesterRegistrations] = useState(false);
+  const [registeringStudentId, setRegisteringStudentId] = useState(null);
   
   // Modal states
   const [showVerifyModal, setShowVerifyModal] = useState(false);
@@ -121,6 +126,46 @@ const RegistrarDashboard = () => {
       setRefreshing(false);
     }
   }, []);
+
+  const fetchSemesterRegistrations = useCallback(async () => {
+    setLoadingSemesterRegistrations(true);
+    try {
+      const { data } = await api.get('/auth/registrar/semester-registrations/');
+      setSemesterRegistrations(Array.isArray(data.results) ? data.results : []);
+      setSemesterRegistrationTerm(
+        data.academic_year
+          ? `${data.academic_year} · Semester ${data.semester}`
+          : null,
+      );
+    } catch (requestError) {
+      toast.error(
+        requestError.response?.data?.error
+          || 'Could not load students awaiting semester registration.',
+      );
+    } finally {
+      setLoadingSemesterRegistrations(false);
+    }
+  }, []);
+
+  const registerStudentForSemester = async (student) => {
+    setRegisteringStudentId(student.student_id);
+    try {
+      const { data } = await api.post(
+        `/auth/registrar/semester-registrations/${student.student_id}/register/`,
+        { payment_id: student.payment_id },
+      );
+      toast.success(
+        `${student.student_name} registered for Year ${data.year_of_study}, Semester ${data.semester_of_year}.`,
+      );
+      await fetchSemesterRegistrations();
+    } catch (requestError) {
+      toast.error(
+        requestError.response?.data?.error || 'Could not register this student.',
+      );
+    } finally {
+      setRegisteringStudentId(null);
+    }
+  };
 
   // ============ LOAD SAMPLE DATA ============
   const loadSampleData = () => {
@@ -210,7 +255,8 @@ const RegistrarDashboard = () => {
       return;
     }
     fetchStudents();
-  }, [isAuthenticated, navigate, user, fetchStudents]);
+    fetchSemesterRegistrations();
+  }, [isAuthenticated, navigate, user, fetchStudents, fetchSemesterRegistrations]);
 
   // ============ CALCULATE STATISTICS ============
   const calculateStats = (data) => {
@@ -291,6 +337,8 @@ const RegistrarDashboard = () => {
       await fetchStudents();
       setShowVerifyModal(false);
       setSelectedStudent(null);
+      setDocumentRejectionReason('');
+      return true;
       
     } catch (error) {
       console.error('❌ Failed to verify documents:', error);
@@ -302,21 +350,29 @@ const RegistrarDashboard = () => {
       } else {
         toast.error(error.response?.data?.error || 'Failed to verify documents');
       }
+      return false;
     } finally {
       setActionLoading(false);
     }
   };
 
   // ============ GENERATE STUDENT ID ============
-  const generateStudentId = async (studentId) => {
+  const generateStudentId = async (studentId, regenerate = false) => {
     setActionLoading(true);
     try {
       console.log('🔍 Generating ID for student:', studentId);
-      
-      const response = await api.post(`/auth/registrar/students/${studentId}/generate-id/`);
+      let customId = '';
+      if (regenerate) {
+        customId = window.prompt('Enter a new student ID, or leave blank to auto-regenerate:', '')?.trim() || '';
+      }
+      const response = await api.post(`/auth/registrar/students/${studentId}/generate-id/`, {
+        action: regenerate ? 'regenerate' : 'generate',
+        regenerate,
+        student_id: customId,
+      });
       console.log('✅ Response:', response.data);
       
-      toast.success('Student ID generated successfully!');
+      toast.success(regenerate ? 'Student ID regenerated successfully!' : 'Student ID generated successfully!');
       await fetchStudents();
       setShowIdModal(false);
       setSelectedStudent(null);
@@ -662,6 +718,96 @@ const RegistrarDashboard = () => {
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes fadeUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes registrarStatEnter {
+          from { opacity: 0; transform: translateY(24px) scale(.94); }
+          72% { opacity: 1; transform: translateY(-4px) scale(1.01); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes registrarStatSheen {
+          from { transform: translateX(-150%) skewX(-18deg); }
+          to { transform: translateX(250%) skewX(-18deg); }
+        }
+        @keyframes registrarStatGlow {
+          0%, 100% { opacity: .35; transform: scale(.92); }
+          50% { opacity: .7; transform: scale(1.08); }
+        }
+        @keyframes registrarStatIconFloat {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-4px); }
+        }
+        .registrar-stat-card {
+          position: relative;
+          overflow: hidden;
+          isolation: isolate;
+          animation: registrarStatEnter .65s cubic-bezier(.2,.8,.2,1) both !important;
+          transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease !important;
+          will-change: transform;
+        }
+        .registrar-stat-card:nth-child(2) { animation-delay: 80ms !important; }
+        .registrar-stat-card:nth-child(3) { animation-delay: 160ms !important; }
+        .registrar-stat-card:nth-child(4) { animation-delay: 240ms !important; }
+        .registrar-stat-card:nth-child(5) { animation-delay: 320ms !important; }
+        .registrar-stat-card:nth-child(6) { animation-delay: 400ms !important; }
+        .registrar-stat-card::before {
+          content: '';
+          position: absolute;
+          z-index: 1;
+          top: 0;
+          bottom: 0;
+          left: -45%;
+          width: 38%;
+          pointer-events: none;
+          background: linear-gradient(90deg, transparent, rgba(255,255,255,.72), transparent);
+          transform: translateX(-150%) skewX(-18deg);
+        }
+        .registrar-stat-card::after {
+          content: '';
+          position: absolute;
+          z-index: 0;
+          width: 130px;
+          height: 130px;
+          right: -44px;
+          top: -55px;
+          border-radius: 50%;
+          pointer-events: none;
+          background: radial-gradient(circle, rgba(59,130,246,.13), transparent 70%);
+          animation: registrarStatGlow 4s ease-in-out infinite;
+        }
+        .registrar-stat-card > * { position: relative; z-index: 2; }
+        .registrar-stat-card > div:first-child {
+          animation: registrarStatIconFloat 3s ease-in-out infinite;
+          transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease;
+        }
+        .registrar-stat-card > div:nth-child(2) > span:first-child {
+          transition: color .25s ease, transform .25s ease;
+        }
+        .registrar-stat-card:hover,
+        .registrar-stat-card:focus-visible {
+          transform: translateY(-8px) scale(1.025) !important;
+          box-shadow: 0 20px 36px -12px rgba(37,99,235,.3), 0 8px 18px -8px rgba(15,23,42,.16) !important;
+          outline: none;
+        }
+        .registrar-stat-card:hover::before,
+        .registrar-stat-card:focus-visible::before { animation: registrarStatSheen .75s ease-out; }
+        .registrar-stat-card:hover > div:first-child,
+        .registrar-stat-card:focus-visible > div:first-child {
+          transform: translateY(-3px) rotate(-5deg) scale(1.08);
+          box-shadow: 0 8px 16px rgba(37,99,235,.18);
+        }
+        .registrar-stat-card:hover > div:nth-child(2) > span:first-child,
+        .registrar-stat-card:focus-visible > div:nth-child(2) > span:first-child {
+          color: #2563eb !important;
+          transform: scale(1.08);
+          transform-origin: left center;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .registrar-stat-card, .registrar-stat-card::after, .registrar-stat-card > div:first-child {
+            animation: none !important;
+            transition: none !important;
+          }
+          .registrar-stat-card:hover, .registrar-stat-card:focus-visible { transform: none !important; }
+          .registrar-stat-card:hover::before, .registrar-stat-card:focus-visible::before { animation: none !important; }
+        }
         
         /* 👇 3D ANIMATIONS FOR OUTER BATCH WRAPPER 👇 */
         .batch-3d-wrapper {
@@ -709,6 +855,114 @@ const RegistrarDashboard = () => {
           transform: translateY(1px) scale(0.98);
         }
 
+        @keyframes premiumHeaderEnter {
+          from { opacity: 0; transform: translateY(-12px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes premiumHeaderSweep {
+          from { background-position: 0% 50%; }
+          to { background-position: 200% 50%; }
+        }
+        .premium-dashboard-header {
+          position: relative;
+          isolation: isolate;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 20px;
+          flex-wrap: wrap;
+          margin-bottom: 28px;
+          padding: 24px 28px;
+          overflow: hidden;
+          border: 1px solid rgba(255,255,255,.16);
+          border-radius: 20px;
+          background: linear-gradient(118deg, #0b1020 0%, #312e81 42%, #4f46e5 76%, #0891b2 125%);
+          box-shadow: 0 18px 42px -20px rgba(49,46,129,.72), inset 0 1px 0 rgba(255,255,255,.12);
+          animation: premiumHeaderEnter .6s cubic-bezier(.2,.8,.2,1) both;
+        }
+        .premium-dashboard-header::before {
+          content: '';
+          position: absolute;
+          z-index: 0;
+          top: 0;
+          left: 0;
+          right: 0;
+          height: 2px;
+          background: linear-gradient(90deg, #60a5fa, #a78bfa, #22d3ee, #60a5fa);
+          background-size: 200% 100%;
+          animation: premiumHeaderSweep 7s linear infinite;
+        }
+        .premium-dashboard-header::after {
+          content: '';
+          position: absolute;
+          z-index: 0;
+          width: 360px;
+          height: 220px;
+          right: 18%;
+          top: -150px;
+          border-radius: 50%;
+          pointer-events: none;
+          background: radial-gradient(ellipse, rgba(167,139,250,.25), transparent 70%);
+        }
+        .premium-dashboard-header-copy,
+        .premium-dashboard-header-actions { position: relative; z-index: 1; }
+        .premium-dashboard-header h1 {
+          color: #fff !important;
+          font-size: clamp(24px, 3vw, 32px) !important;
+          letter-spacing: -.035em;
+          text-shadow: 0 3px 18px rgba(15,23,42,.28);
+        }
+        .premium-dashboard-header h1 svg {
+          color: #bfdbfe !important;
+          vertical-align: middle;
+          filter: drop-shadow(0 3px 8px rgba(96,165,250,.45));
+        }
+        .premium-dashboard-header .premium-dashboard-subtitle {
+          color: rgba(239,246,255,.82) !important;
+          margin-top: 7px !important;
+          line-height: 1.5;
+        }
+        .premium-dashboard-header .premium-dashboard-workflow-label { color: #bfdbfe !important; }
+        .premium-dashboard-header .premium-dashboard-workflow-text { color: rgba(239,246,255,.82) !important; }
+        .premium-dashboard-header .premium-dashboard-warning { color: #fde68a !important; }
+        .premium-dashboard-header .premium-dashboard-error { color: #fecaca !important; }
+        .premium-dashboard-header .premium-dashboard-success { color: #bbf7d0 !important; }
+        .premium-dashboard-header-actions {
+          display: flex;
+          gap: 10px !important;
+          flex-wrap: wrap;
+        }
+        .premium-dashboard-header-button {
+          border: 1px solid rgba(255,255,255,.24) !important;
+          border-radius: 11px !important;
+          background: rgba(255,255,255,.11) !important;
+          color: #fff !important;
+          font-weight: 600;
+          backdrop-filter: blur(12px);
+          box-shadow: 0 6px 18px rgba(2,6,23,.16);
+          transition: transform .22s ease, background .22s ease, box-shadow .22s ease !important;
+        }
+        .premium-dashboard-header-button:hover:not(:disabled) {
+          transform: translateY(-3px) !important;
+          background: rgba(255,255,255,.2) !important;
+          box-shadow: 0 10px 24px rgba(2,6,23,.24) !important;
+        }
+        .premium-dashboard-header-button:active:not(:disabled) { transform: translateY(0) scale(.98) !important; }
+        .premium-dashboard-header-button--highlight {
+          border-color: rgba(196,181,253,.48) !important;
+          background: linear-gradient(135deg, #7c3aed, #4f46e5 58%, #0891b2) !important;
+          box-shadow: 0 8px 22px rgba(79,70,229,.36);
+        }
+        @media (max-width: 700px) {
+          .premium-dashboard-header { align-items: flex-start; padding: 21px; }
+          .premium-dashboard-header-actions { width: 100%; }
+          .premium-dashboard-header-button { justify-content: center; flex: 1 1 auto; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .premium-dashboard-header, .premium-dashboard-header::before { animation: none !important; }
+          .premium-dashboard-header-button { transition: none !important; }
+          .premium-dashboard-header-button:hover:not(:disabled) { transform: none !important; }
+        }
         @media (max-width: 768px) {
           .stats-grid { grid-template-columns: repeat(3, 1fr) !important; }
           .search-filter-bar { flex-direction: column !important; }
@@ -718,56 +972,49 @@ const RegistrarDashboard = () => {
       `}</style>
 
       {/* HEADER */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: '32px',
-        flexWrap: 'wrap',
-        gap: '12px',
-      }}>
-        <div>
+      <div className="premium-dashboard-header">
+        <div className="premium-dashboard-header-copy">
           <h1 style={{
             fontSize: '28px',
             fontWeight: 700,
             color: '#0f172a',
             margin: 0,
-          }}>
+          }} className="registrar-dashboard-title">
             <FileText size={28} style={{ display: 'inline', marginRight: '8px', color: '#2563eb' }} />
             Registrar Dashboard
           </h1>
           <p style={{
             color: '#64748b',
             margin: '4px 0 0 0',
-          }}>
+          }} className="premium-dashboard-subtitle">
             Manage student registrations, documents, and accounts
             <br />
             <span style={{ fontSize: '13px' }}>
-              <span style={{ fontWeight: 'bold', color: '#2563eb' }}>📋 Workflow:</span> 
-              <span style={{ color: '#64748b' }}> Notify → Upload → Verify → Activate</span>
+              <span style={{ fontWeight: 'bold', color: '#2563eb' }} className="premium-dashboard-workflow-label">📋 Workflow:</span> 
+              <span style={{ color: '#64748b' }} className="premium-dashboard-workflow-text"> Notify → Upload → Verify → Activate</span>
             </span>
             {dataSource === 'none' && !isUsingSampleData && (
-              <span style={{ display: 'block', color: '#dc2626', fontSize: '14px', marginTop: '4px' }}>⚠️ No data loaded</span>
+              <span style={{ display: 'block', color: '#dc2626', fontSize: '14px', marginTop: '4px' }} className="premium-dashboard-error">⚠️ No data loaded</span>
             )}
             {isUsingSampleData && (
-              <span style={{ display: 'block', color: '#f59e0b', fontSize: '14px', marginTop: '4px' }}>⚠️ Using SAMPLE data</span>
+              <span style={{ display: 'block', color: '#f59e0b', fontSize: '14px', marginTop: '4px' }} className="premium-dashboard-warning">⚠️ Using SAMPLE data</span>
             )}
             {dataSource !== 'none' && !isUsingSampleData && students.length > 0 && (
-              <span style={{ display: 'block', color: '#16a34a', fontSize: '14px', marginTop: '4px' }}>✅ {students.length} students from database</span>
+              <span style={{ display: 'block', color: '#16a34a', fontSize: '14px', marginTop: '4px' }} className="premium-dashboard-success">✅ {students.length} students from database</span>
             )}
             {error && (
-              <span style={{ display: 'block', color: '#dc2626', fontSize: '14px', marginTop: '4px' }}>⚠️ {error}</span>
+              <span style={{ display: 'block', color: '#dc2626', fontSize: '14px', marginTop: '4px' }} className="premium-dashboard-error">⚠️ {error}</span>
             )}
           </p>
         </div>
-        <div style={{
-          display: 'flex',
-          gap: '8px',
-          flexWrap: 'wrap',
-        }}>
+        <div className="premium-dashboard-header-actions">
           <button
-            onClick={fetchStudents}
-            disabled={refreshing}
+            className="premium-dashboard-header-button"
+            onClick={() => {
+              fetchStudents();
+              fetchSemesterRegistrations();
+            }}
+            disabled={refreshing || loadingSemesterRegistrations}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -777,9 +1024,9 @@ const RegistrarDashboard = () => {
               border: 'none',
               borderRadius: '8px',
               color: '#475569',
-              cursor: refreshing ? 'not-allowed' : 'pointer',
+              cursor: refreshing || loadingSemesterRegistrations ? 'not-allowed' : 'pointer',
               transition: 'all 0.3s ease',
-              opacity: refreshing ? 0.6 : 1,
+              opacity: refreshing || loadingSemesterRegistrations ? 0.6 : 1,
             }}
           >
             <RefreshCw size={18} className={refreshing ? 'spinning' : ''} />
@@ -787,6 +1034,7 @@ const RegistrarDashboard = () => {
           </button>
 
           <button
+            className="premium-dashboard-header-button premium-dashboard-header-button--highlight"
             type="button"
             onClick={() => navigate('/registrar/results')}
             style={{
@@ -807,6 +1055,7 @@ const RegistrarDashboard = () => {
           </button>
 
           <button
+            className="premium-dashboard-header-button"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -828,32 +1077,32 @@ const RegistrarDashboard = () => {
       {/* STATS CARDS */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '24px' }} className="stats-grid">
         
-        <div onClick={() => handleFilter('all')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #3b82f6', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.5s ease-out' }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(59, 130, 246, 0.25)'; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}>
+        <div className="registrar-stat-card" onClick={() => handleFilter('all')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #3b82f6', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.5s ease-out' }}>
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#eff6ff', color: '#3b82f6' }}><Users size={24} /></div>
           <div><span style={{ fontSize: '24px', fontWeight: 700, color: '#0f172a', display: 'block', lineHeight: 1.2 }}>{stats.total}</span><span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>Total Students</span></div>
         </div>
 
-        <div onClick={() => handleFilter('pending_upload')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #f59e0b', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.6s ease-out' }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(245, 158, 11, 0.25)'; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}>
+        <div className="registrar-stat-card" onClick={() => handleFilter('pending_upload')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #f59e0b', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.6s ease-out' }}>
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fef3c7', color: '#f59e0b' }}><Bell size={24} /></div>
           <div><span style={{ fontSize: '24px', fontWeight: 700, color: '#0f172a', display: 'block', lineHeight: 1.2 }}>{stats.pending_upload}</span><span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>Awaiting Docs</span></div>
         </div>
 
-        <div onClick={() => handleFilter('documents')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #8b5cf6', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.7s ease-out' }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(139, 92, 246, 0.25)'; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}>
+        <div className="registrar-stat-card" onClick={() => handleFilter('documents')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #8b5cf6', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.7s ease-out' }}>
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#ede9fe', color: '#8b5cf6' }}><Upload size={24} /></div>
           <div><span style={{ fontSize: '24px', fontWeight: 700, color: '#0f172a', display: 'block', lineHeight: 1.2 }}>{stats.documents_submitted}</span><span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>Docs Uploaded</span></div>
         </div>
 
-        <div onClick={() => handleFilter('ready')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #22c55e', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.8s ease-out' }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(34, 197, 94, 0.25)'; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}>
+        <div className="registrar-stat-card" onClick={() => handleFilter('ready')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #22c55e', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.8s ease-out' }}>
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#dcfce7', color: '#22c55e' }}><UserPlus size={24} /></div>
           <div><span style={{ fontSize: '24px', fontWeight: 700, color: '#0f172a', display: 'block', lineHeight: 1.2 }}>{stats.ready_for_activation}</span><span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>Ready to Activate</span></div>
         </div>
 
-        <div onClick={() => handleFilter('active')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #0ea5e9', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.9s ease-out' }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(14, 165, 233, 0.25)'; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}>
+        <div className="registrar-stat-card" onClick={() => handleFilter('active')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #0ea5e9', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 0.9s ease-out' }}>
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#e0f2fe', color: '#0ea5e9' }}><CheckCircle size={24} /></div>
           <div><span style={{ fontSize: '24px', fontWeight: 700, color: '#0f172a', display: 'block', lineHeight: 1.2 }}>{stats.active}</span><span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>Active</span></div>
         </div>
 
-        <div onClick={() => handleFilter('notified')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #f97316', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 1s ease-out' }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 20px 25px -5px rgba(249, 115, 22, 0.25)'; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.05)'; }}>
+        <div className="registrar-stat-card" onClick={() => handleFilter('notified')} style={{ background: 'white', padding: '20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', borderLeft: '4px solid #f97316', cursor: 'pointer', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease', animation: 'fadeUp 1s ease-out' }}>
           <div style={{ width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#ffedd5', color: '#f97316' }}><Send size={24} /></div>
           <div><span style={{ fontSize: '24px', fontWeight: 700, color: '#0f172a', display: 'block', lineHeight: 1.2 }}>{stats.notification_sent}</span><span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>Notified</span></div>
         </div>
@@ -1071,6 +1320,62 @@ const RegistrarDashboard = () => {
         </div>
       </div>
 
+      <section style={{ marginBottom: 24, background: '#fff', borderRadius: 12, boxShadow: '0 1px 3px rgba(0,0,0,.1)', overflow: 'hidden' }}>
+        <div style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0' }}>
+          <h2 style={{ margin: 0, color: '#0f172a', fontSize: 18 }}>Students Awaiting Semester Registration</h2>
+          <p style={{ margin: '5px 0 0', color: '#64748b', fontSize: 13 }}>
+            Finance-verified payments {semesterRegistrationTerm ? `for ${semesterRegistrationTerm}` : 'for the active term'}.
+          </p>
+        </div>
+        {loadingSemesterRegistrations ? (
+          <p style={{ padding: 20, color: '#64748b' }}>Loading registration queue…</p>
+        ) : semesterRegistrations.length === 0 ? (
+          <p style={{ padding: 20, margin: 0, color: '#64748b' }}>No students are awaiting registration.</p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead style={{ background: '#f8fafc' }}>
+                <tr>
+                  {['Student', 'Student ID', 'Department', 'Verified payment', 'Next term', 'Action'].map((label) => (
+                    <th key={label} style={{ padding: '11px 14px', textAlign: 'left', color: '#64748b', fontSize: 12, textTransform: 'uppercase' }}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {semesterRegistrations.map((student) => (
+                  <tr key={student.student_id} style={{ borderTop: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '12px 14px' }}>
+                      <strong style={{ display: 'block', color: '#0f172a' }}>{student.student_name}</strong>
+                      <span style={{ color: '#64748b', fontSize: 12 }}>{student.email}</span>
+                    </td>
+                    <td style={{ padding: '12px 14px', color: '#475569' }}>{student.student_number || '—'}</td>
+                    <td style={{ padding: '12px 14px', color: '#475569' }}>{student.department || '—'}</td>
+                    <td style={{ padding: '12px 14px', color: '#047857', fontWeight: 600 }}>
+                      ETB {student.amount}
+                      <span style={{ display: 'block', color: '#64748b', fontSize: 12 }}>{student.transaction_id}</span>
+                    </td>
+                    <td style={{ padding: '12px 14px', color: '#334155' }}>
+                      Year {student.target_year}, Semester {student.target_semester}
+                      {student.is_retake ? ' · Retake' : ''}
+                    </td>
+                    <td style={{ padding: '12px 14px' }}>
+                      <button
+                        type="button"
+                        onClick={() => registerStudentForSemester(student)}
+                        disabled={registeringStudentId !== null}
+                        style={{ padding: '8px 12px', border: 0, borderRadius: 7, background: '#059669', color: '#fff', fontWeight: 600, cursor: registeringStudentId !== null ? 'wait' : 'pointer', opacity: registeringStudentId !== null ? 0.65 : 1 }}
+                      >
+                        {registeringStudentId === student.student_id ? 'Registering…' : 'Register'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       {/* STUDENTS TABLE */}
       <div style={{
         background: 'white',
@@ -1261,7 +1566,7 @@ const RegistrarDashboard = () => {
                         {getStatusBadge(student)}
                         {student.documents_status === 'REJECTED' && student.documents_rejection_reason && (
                           <span style={{ fontSize: '12px', color: '#b91c1c' }}>
-                            Reason: {student.documents_rejection_reason}
+                            Comment to student: {student.documents_rejection_reason}
                           </span>
                         )}
                       </div>
@@ -1318,6 +1623,7 @@ const RegistrarDashboard = () => {
                             className="action-btn-3d"
                             onClick={() => {
                               setSelectedStudent(student);
+                              setDocumentRejectionReason('');
                               setShowVerifyModal(true);
                             }}
                             style={{
@@ -1328,6 +1634,29 @@ const RegistrarDashboard = () => {
                             title="Verify Documents"
                           >
                             <Check size={16} /> Verify
+                          </button>
+                        )}
+
+                        {student.documents_submitted && !student.documents_verified && student.documents_status !== 'REJECTED' && student.payment_status === 'VERIFIED' && (
+                          <button
+                            className="action-btn-3d"
+                            onClick={() => {
+                              setSelectedStudent(student);
+                              setDocumentRejectionReason('');
+                              setShowVerifyModal(true);
+                            }}
+                            disabled={actionLoading}
+                            style={{
+                              padding: '6px 10px', border: 'none', borderRadius: '6px',
+                              cursor: actionLoading ? 'not-allowed' : 'pointer',
+                              transition: 'all 0.3s ease', display: 'flex',
+                              alignItems: 'center', justifyContent: 'center',
+                              gap: '4px', background: '#fee2e2', color: '#dc2626',
+                              fontSize: '12px', opacity: actionLoading ? 0.6 : 1,
+                            }}
+                            title="Reject Documents with a Comment"
+                          >
+                            <XCircle size={16} /> Reject
                           </button>
                         )}
 
@@ -1570,9 +1899,7 @@ const RegistrarDashboard = () => {
             setSelectedStudent(null);
             fetchStudents();
           }}
-          onVerify={(studentId, action, reason) => {
-            verifyStudentDocuments(studentId, action, reason);
-          }}
+          onVerify={(studentId, action, reason) => verifyStudentDocuments(studentId, action, reason)}
         />
       )}
 
@@ -1586,7 +1913,10 @@ const RegistrarDashboard = () => {
           alignItems: 'center',
           justifyContent: 'center',
           zIndex: 1000,
-        }} onClick={() => setShowVerifyModal(false)}>
+        }} onClick={() => {
+          setShowVerifyModal(false);
+          setDocumentRejectionReason('');
+        }}>
           <div style={{
             background: 'white',
             borderRadius: '16px',
@@ -1603,10 +1933,13 @@ const RegistrarDashboard = () => {
             }}>
               <h2 style={{ fontSize: '24px', fontWeight: 700, margin: 0 }}>
                 <Check size={24} style={{ display: 'inline', marginRight: '8px', color: '#22c55e' }} />
-                Verify Student Documents
+                Review Student Documents
               </h2>
               <button
-                onClick={() => setShowVerifyModal(false)}
+                onClick={() => {
+                  setShowVerifyModal(false);
+                  setDocumentRejectionReason('');
+                }}
                 style={{ background: 'none', border: 'none', fontSize: '28px', cursor: 'pointer', color: '#94a3b8' }}
               >×</button>
             </div>
@@ -1642,10 +1975,38 @@ const RegistrarDashboard = () => {
               </div>
             </div>
 
+            <label style={{
+              display: 'block',
+              marginBottom: '20px',
+              color: '#334155',
+              fontSize: '14px',
+              fontWeight: 600,
+            }}>
+              Comment for the student (required to reject)
+              <textarea
+                value={documentRejectionReason}
+                onChange={(event) => setDocumentRejectionReason(event.target.value)}
+                placeholder="Explain what needs to be corrected"
+                rows={3}
+                maxLength={1000}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  marginTop: '6px',
+                  padding: '10px 12px',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '8px',
+                  resize: 'vertical',
+                  boxSizing: 'border-box',
+                  font: 'inherit',
+                }}
+              />
+            </label>
+
             <div style={{ display: 'flex', gap: '12px' }}>
               <button
-                onClick={() => verifyStudentDocuments(selectedStudent.id, 'reject', 'Incomplete documents')}
-                disabled={actionLoading}
+                onClick={() => verifyStudentDocuments(selectedStudent.id, 'reject', documentRejectionReason.trim())}
+                disabled={actionLoading || !documentRejectionReason.trim()}
                 style={{
                   flex: 1,
                   display: 'flex',

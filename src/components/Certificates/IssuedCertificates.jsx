@@ -22,6 +22,7 @@ const IssuedCertificates = () => {
   const navigate = useNavigate();
 
   const [certificates, setCertificates] = useState([]);
+  const [transcripts, setTranscripts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedCertificateId, setSelectedCertificateId] = useState(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -38,6 +39,8 @@ const IssuedCertificates = () => {
 
       const certificateList = Array.isArray(data) ? data : [];
       setCertificates(certificateList);
+      const transcriptResponse = await api.get('/certificates/transcripts/');
+      setTranscripts(Array.isArray(transcriptResponse.data) ? transcriptResponse.data : []);
       setSelectedCertificateId((current) => (
         certificateList.some((certificate) => certificate.id === current)
           ? current
@@ -192,6 +195,29 @@ const IssuedCertificates = () => {
     }
   };
 
+  const downloadTranscriptPdf = async (transcript) => {
+    try {
+      const { data } = await api.get(
+        `/certificates/transcripts/${transcript.id}/download/`,
+        { responseType: 'blob' },
+      );
+      if (!data.type?.includes('pdf') || data.size === 0) {
+        throw new Error('The server did not return a valid transcript PDF.');
+      }
+      const url = window.URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `transcript_${transcript.student_id || transcript.transcript_id}.pdf`;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast.error(error.response?.data?.error || error.message || 'Could not download transcript.');
+    }
+  };
+
   // ============================================================
   // LOADING SCREEN
   // ============================================================
@@ -234,7 +260,7 @@ const IssuedCertificates = () => {
   // NO CERTIFICATE
   // ============================================================
 
-  if (certificates.length === 0) {
+  if (certificates.length === 0 && transcripts.length === 0) {
     return (
       <main className="certificate-empty">
         <Award size={55} color="#94a3b8" />
@@ -279,6 +305,30 @@ const IssuedCertificates = () => {
             cursor: pointer;
           }
         `}</style>
+      </main>
+    );
+  }
+
+  if (certificates.length === 0) {
+    return (
+      <main className="certificate-page" style={{ maxWidth: 1000, margin: '0 auto', padding: 24 }}>
+        <button type="button" onClick={() => navigate('/dashboard')} className="toolbar-button back-button">
+          <ArrowLeft size={17} /> Dashboard
+        </button>
+        <h1 style={{ color: '#102a43' }}>Academic Documents</h1>
+        {transcripts.map((transcript) => (
+          <article key={transcript.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, padding: 18, marginBottom: 12, border: '1px solid #e2e8f0', borderRadius: 12, background: '#fff' }}>
+            <div>
+              <strong>Official consolidated transcript</strong>
+              <div style={{ color: '#64748b', fontSize: 13 }}>
+                {transcript.transcript_id} · Issued {new Date(transcript.issued_at).toLocaleDateString()}
+              </div>
+            </div>
+            <button type="button" onClick={() => downloadTranscriptPdf(transcript)} className="toolbar-button">
+              <Download size={16} /> Download PDF
+            </button>
+          </article>
+        ))}
       </main>
     );
   }
@@ -373,6 +423,25 @@ const IssuedCertificates = () => {
           </div>
         )}
       </section>
+
+      {transcripts.length > 0 && (
+        <section style={{ marginBottom: 20, padding: 18, border: '1px solid #dbeafe', borderRadius: 14, background: '#eff6ff' }}>
+          <h2 style={{ margin: '0 0 10px', color: '#102a43', fontSize: 18 }}>Consolidated Transcripts</h2>
+          {transcripts.map((transcript) => (
+            <div key={transcript.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, padding: '10px 0', borderTop: '1px solid #dbeafe' }}>
+              <div>
+                <strong>{transcript.transcript_id}</strong>
+                <div style={{ color: '#64748b', fontSize: 13 }}>
+                  Issued {new Date(transcript.issued_at).toLocaleDateString()}
+                </div>
+              </div>
+              <button type="button" onClick={() => downloadTranscriptPdf(transcript)} className="toolbar-button">
+                <Download size={16} /> Download Transcript
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* SELECTED SEMESTER CERTIFICATE */}
 
