@@ -58,8 +58,6 @@ const createEmptyCourseForm = () => ({
   course_code: '',
   title: '',
   description: '',
-  class_credit_hours: 2,
-  lab_credit_hours: 1,
   credit_hours: 3,
   semester: '1',
   year: '1',
@@ -574,17 +572,6 @@ const DeptDashboard = () => {
     ));
   };
 
-  // Update credit hours when class/lab change
-  const updateCreditHours = (classHrs, labHrs) => {
-    const total = (parseInt(classHrs) || 0) + (parseInt(labHrs) || 0);
-    setCourseForm(prev => ({
-      ...prev,
-      class_credit_hours: parseInt(classHrs) || 0,
-      lab_credit_hours: parseInt(labHrs) || 0,
-      credit_hours: total
-    }));
-  };
-
   // Capacity helper
   const getCapacityValue = () => {
     if (courseForm.capacity_mode === 'custom') {
@@ -618,9 +605,9 @@ const DeptDashboard = () => {
         course_code: courseForm.course_code.toUpperCase(),
         title: courseForm.title,
         description: courseForm.description || '',
-        class_credit_hours: courseForm.class_credit_hours || 0,
-        lab_credit_hours: courseForm.lab_credit_hours || 0,
         credit_hours: courseForm.credit_hours || 0,
+        class_credit_hours: courseForm.credit_hours || 0,
+        lab_credit_hours: 0,
         semester: courseForm.semester || '1',
         year: courseForm.year || '1',
         capacity: capacity,
@@ -664,8 +651,6 @@ const DeptDashboard = () => {
       course_code: course.course_code || '',
       title: course.title || '',
       description: course.description || '',
-      class_credit_hours: course.class_credit_hours ?? course.credit_hours ?? 0,
-      lab_credit_hours: course.lab_credit_hours ?? 0,
       credit_hours: course.credit_hours ?? 0,
       semester: String(course.semester || '1'),
       year: String(course.year || '1'),
@@ -2223,39 +2208,16 @@ const DeptDashboard = () => {
               </div>
 
 
-              {/* Class + Lab credit hours */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px', marginBottom: '16px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Class Credit Hours</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="10"
-                    value={courseForm.class_credit_hours}
-                    onChange={(e) => updateCreditHours(e.target.value, courseForm.lab_credit_hours)}
-                    style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Lab Credit Hours</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="10"
-                    value={courseForm.lab_credit_hours}
-                    onChange={(e) => updateCreditHours(courseForm.class_credit_hours, e.target.value)}
-                    style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Total Credit Hours</label>
-                  <input
-                    type="number"
-                    value={courseForm.credit_hours}
-                    readOnly
-                    style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', background: '#f8fafc' }}
-                  />
-                </div>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#334155', marginBottom: '4px' }}>Credit Hours</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="20"
+                  value={courseForm.credit_hours}
+                  onChange={(e) => setCourseForm({ ...courseForm, credit_hours: parseInt(e.target.value, 10) || 0 })}
+                  style={{ width: '100%', padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: '8px', fontSize: '16px', background: '#f8fafc' }}
+                />
               </div>
 
               {/* Year */}

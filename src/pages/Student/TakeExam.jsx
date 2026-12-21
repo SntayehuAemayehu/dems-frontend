@@ -15,8 +15,8 @@ import {
   Sun,
   Moon,
   ArrowRight,
-  Maximize2,
-  Minimize2,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/api';
@@ -38,7 +38,7 @@ const TakeExam = () => {
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isQuestionMaximized, setIsQuestionMaximized] = useState(false);
+  const [questionFontSize, setQuestionFontSize] = useState(22);
 
   // Identity verification
   const [pageState, setPageState] = useState('loading'); // loading | verifying | verified | failed
@@ -591,7 +591,7 @@ const TakeExam = () => {
     : 0;
 
   return (
-    <div className={`exam-shell${isDarkMode ? ' exam-shell-dark' : ''}${isQuestionMaximized ? ' exam-shell-maximized' : ''}`}>
+    <div className={`exam-shell${isDarkMode ? ' exam-shell-dark' : ''}`}>
       {/* Optional SEB indicator */}
       {/SEB/i.test(navigator.userAgent) && (
         <div style={{
@@ -636,41 +636,37 @@ const TakeExam = () => {
           </p>
         </div>
 
-        {!isQuestionMaximized && (
-          <>
-          <h2 className="exam-navigator-title">Your progress</h2>
-          <div className="exam-progress-summary">
-            <span>{answeredCount} of {questions.length} answered</span>
-            <strong>{answeredPercent}%</strong>
-          </div>
-          <div className="exam-progress-track" aria-label={`${answeredPercent}% answered`}>
-            <span style={{ width: `${answeredPercent}%` }} />
-          </div>
-          <div className="exam-navigator-grid">
-            {questions.map((question, index) => {
-              const answer = answers[question.id];
-              const isAnswered = answer !== undefined && answer !== null && String(answer).trim() !== '';
-              return (
-                <button
-                  type="button"
-                  key={question.id}
-                  className={`exam-question-number${index === currentIndex ? ' is-current' : ''}${isAnswered ? ' is-answered' : ''}`}
-                  onClick={() => setCurrentIndex(index)}
-                  aria-label={`Question ${index + 1}${isAnswered ? ', answered' : ', not answered'}${index === currentIndex ? ', current question' : ''}`}
-                  aria-current={index === currentIndex ? 'step' : undefined}
-                >
-                  {index + 1}
-                </button>
-              );
-            })}
-          </div>
-          <div className="exam-navigator-legend">
-            <span><i className="legend-answered" /> Answered</span>
-            <span><i className="legend-current" /> Current question</span>
-            <span>Empty = not answered</span>
-          </div>
-          </>
-        )}
+        <h2 className="exam-navigator-title">Your progress</h2>
+        <div className="exam-progress-summary">
+          <span>{answeredCount} of {questions.length} answered</span>
+          <strong>{answeredPercent}%</strong>
+        </div>
+        <div className="exam-progress-track" aria-label={`${answeredPercent}% answered`}>
+          <span style={{ width: `${answeredPercent}%` }} />
+        </div>
+        <div className="exam-navigator-grid">
+          {questions.map((question, index) => {
+            const answer = answers[question.id];
+            const isAnswered = answer !== undefined && answer !== null && String(answer).trim() !== '';
+            return (
+              <button
+                type="button"
+                key={question.id}
+                className={`exam-question-number${index === currentIndex ? ' is-current' : ''}${isAnswered ? ' is-answered' : ''}`}
+                onClick={() => setCurrentIndex(index)}
+                aria-label={`Question ${index + 1}${isAnswered ? ', answered' : ', not answered'}${index === currentIndex ? ', current question' : ''}`}
+                aria-current={index === currentIndex ? 'step' : undefined}
+              >
+                {index + 1}
+              </button>
+            );
+          })}
+        </div>
+        <div className="exam-navigator-legend">
+          <span><i className="legend-answered" /> Answered</span>
+          <span><i className="legend-current" /> Current question</span>
+          <span>Empty = not answered</span>
+        </div>
       </aside>
 
       {/* Question and navigation */}
@@ -767,18 +763,32 @@ const TakeExam = () => {
           >
             <div className="exam-question-toolbar">
               <span className="exam-question-position">Question {currentIndex + 1} of {questions.length}</span>
-              <button
-                type="button"
-                className="exam-size-toggle"
-                onClick={() => setIsQuestionMaximized((maximized) => !maximized)}
-                aria-label={isQuestionMaximized ? 'Minimize question view' : 'Maximize question view'}
-                title={isQuestionMaximized ? 'Restore question navigator' : 'Maximize question'}
-              >
-                {isQuestionMaximized ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-                <span>{isQuestionMaximized ? 'Minimize' : 'Maximize'}</span>
-              </button>
+              <div className="exam-size-controls" aria-label="Question text size controls">
+                <button
+                  type="button"
+                  className="exam-size-toggle"
+                  onClick={() => setQuestionFontSize((size) => Math.max(16, size - 2))}
+                  disabled={questionFontSize <= 16}
+                  aria-label="Decrease question text size"
+                  title="Decrease question text size"
+                >
+                  <Minus size={17} />
+                  <span>A-</span>
+                </button>
+                <button
+                  type="button"
+                  className="exam-size-toggle"
+                  onClick={() => setQuestionFontSize((size) => Math.min(36, size + 2))}
+                  disabled={questionFontSize >= 36}
+                  aria-label="Increase question text size"
+                  title="Increase question text size"
+                >
+                  <Plus size={17} />
+                  <span>A+</span>
+                </button>
+              </div>
             </div>
-            <h2 className="exam-question-text">{q.text}</h2>
+            <h2 className="exam-question-text" style={{ fontSize: questionFontSize }}>{q.text}</h2>
 
             {q.type === 'MCQ' &&
               q.options?.map((opt, i) => (
@@ -802,7 +812,7 @@ const TakeExam = () => {
                     checked={answers[q.id] === opt}
                     onChange={() => setAnswers({ ...answers, [q.id]: opt })}
                   />
-                  {opt}
+                  <span style={{ fontSize: questionFontSize }}>{opt}</span>
                 </label>
               ))}
 
@@ -828,7 +838,7 @@ const TakeExam = () => {
                       onChange={() => setAnswers({ ...answers, [q.id]: opt })}
                       style={{ display: 'none' }}
                     />
-                    {opt}
+                    <span style={{ fontSize: questionFontSize }}>{opt}</span>
                   </label>
                 ))}
               </div>
@@ -845,7 +855,7 @@ const TakeExam = () => {
                   padding: 14,
                   borderRadius: 10,
                   border: `1px solid ${isDarkMode ? '#475569' : '#e2e8f0'}`,
-                  fontSize: 15,
+                  fontSize: questionFontSize,
                   resize: 'vertical',
                   color: isDarkMode ? '#f1f5f9' : '#0f172a',
                   background: isDarkMode ? '#0f172a' : 'white',

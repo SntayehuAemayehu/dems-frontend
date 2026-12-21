@@ -10,13 +10,20 @@
   transition: background 0.2s, color 0.2s;
 }
 
+.exam-size-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .exam-shell-dark {
   background: #0f172a;
   color: #f1f5f9;
 }
 
-.exam-shell-maximized {
-  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+.exam-size-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .exam-navigator {
@@ -218,11 +225,6 @@
 .exam-topbar-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-.exam-shell-maximized .exam-main {
-  width: 100%;
-  margin: 0;
 }
 
 .exam-question-card {
