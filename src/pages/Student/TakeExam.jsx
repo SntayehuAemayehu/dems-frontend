@@ -14,12 +14,16 @@ import {
   Hand,
   Sun,
   Moon,
+  ArrowRight,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/api';
 import AIProctor from '../../components/Proctoring/AIProctor';
 import AudioMonitor from '../../utils/audioMonitor';
 import { useDarkMode } from '../../context/DarkModeContext';
+import './TakeExam.css';
 
 const TakeExam = () => {
   const { examId } = useParams();
@@ -34,6 +38,7 @@ const TakeExam = () => {
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [isQuestionMaximized, setIsQuestionMaximized] = useState(false);
 
   // Identity verification
   const [pageState, setPageState] = useState('loading'); // loading | verifying | verified | failed
@@ -577,15 +582,16 @@ const TakeExam = () => {
 
   // ---------- VERIFIED → ACTUAL EXAM ----------
   const q = questions[currentIndex];
+  const answeredCount = questions.filter((question) => {
+    const answer = answers[question.id];
+    return answer !== undefined && answer !== null && String(answer).trim() !== '';
+  }).length;
+  const answeredPercent = questions.length
+    ? Math.round((answeredCount / questions.length) * 100)
+    : 0;
 
   return (
-    <div style={{
-      display: 'flex',
-      height: '100vh',
-      background: isDarkMode ? '#0f172a' : '#f1f5f9',
-      color: isDarkMode ? '#f1f5f9' : '#0f172a',
-      transition: 'background 0.2s, color 0.2s',
-    }}>
+    <div className={`exam-shell${isDarkMode ? ' exam-shell-dark' : ''}${isQuestionMaximized ? ' exam-shell-maximized' : ''}`}>
       {/* Optional SEB indicator */}
       {/SEB/i.test(navigator.userAgent) && (
         <div style={{
@@ -597,20 +603,53 @@ const TakeExam = () => {
         </div>
       )}
 
-      {/* LEFT: Questions */}
+      {!isQuestionMaximized && (
+        <aside className="exam-navigator" aria-label="Question navigator">
+          <h2 className="exam-navigator-title">Your progress</h2>
+          <div className="exam-progress-summary">
+            <span>{answeredCount} of {questions.length} answered</span>
+            <strong>{answeredPercent}%</strong>
+          </div>
+          <div className="exam-progress-track" aria-label={`${answeredPercent}% answered`}>
+            <span style={{ width: `${answeredPercent}%` }} />
+          </div>
+          <div className="exam-navigator-grid">
+            {questions.map((question, index) => {
+              const answer = answers[question.id];
+              const isAnswered = answer !== undefined && answer !== null && String(answer).trim() !== '';
+              return (
+                <button
+                  type="button"
+                  key={question.id}
+                  className={`exam-question-number${index === currentIndex ? ' is-current' : ''}${isAnswered ? ' is-answered' : ''}`}
+                  onClick={() => setCurrentIndex(index)}
+                  aria-label={`Question ${index + 1}${isAnswered ? ', answered' : ', not answered'}${index === currentIndex ? ', current question' : ''}`}
+                  aria-current={index === currentIndex ? 'step' : undefined}
+                >
+                  {index + 1}
+                </button>
+              );
+            })}
+          </div>
+          <div className="exam-navigator-legend">
+            <span><i className="legend-answered" /> Answered</span>
+            <span><i className="legend-current" /> Current question</span>
+            <span>Empty = not answered</span>
+          </div>
+        </aside>
+      )}
+
+      {/* Question and navigation */}
       <div
+        className="exam-main"
         style={{
-          flex: 1,
-          padding: 32,
-          paddingBottom: 220,
-          overflowY: 'auto',
           filter: isBlurred ? 'blur(12px)' : 'none',
-          transition: 'filter 0.3s',
           pointerEvents: isBlurred || isPaused ? 'none' : 'auto',
         }}
       >
         {/* Header */}
         <div
+          className="exam-topbar"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
@@ -628,7 +667,7 @@ const TakeExam = () => {
               Question {currentIndex + 1} of {questions.length}
             </p>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div className="exam-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <button
               type="button"
               onClick={() => setIsHandRaised((raised) => !raised)}
@@ -689,15 +728,23 @@ const TakeExam = () => {
         {/* Question Card */}
         {q && (
           <div
-            style={{
-              background: isDarkMode ? '#1e293b' : 'white',
-              padding: 28,
-              borderRadius: 14,
-              boxShadow: '0 2px 12px rgba(0,0,0,0.05)',
-              color: isDarkMode ? '#f1f5f9' : '#0f172a',
-            }}
+            className="exam-question-card"
+            style={{ color: isDarkMode ? '#f1f5f9' : '#0f172a' }}
           >
-            <h2 style={{ fontSize: 18, marginBottom: 20, lineHeight: 1.5 }}>{q.text}</h2>
+            <div className="exam-question-toolbar">
+              <span className="exam-question-position">Question {currentIndex + 1} of {questions.length}</span>
+              <button
+                type="button"
+                className="exam-size-toggle"
+                onClick={() => setIsQuestionMaximized((maximized) => !maximized)}
+                aria-label={isQuestionMaximized ? 'Minimize question view' : 'Maximize question view'}
+                title={isQuestionMaximized ? 'Restore question navigator' : 'Maximize question'}
+              >
+                {isQuestionMaximized ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+                <span>{isQuestionMaximized ? 'Minimize' : 'Maximize'}</span>
+              </button>
+            </div>
+            <h2 className="exam-question-text">{q.text}</h2>
 
             {q.type === 'MCQ' &&
               q.options?.map((opt, i) => (
@@ -775,50 +822,31 @@ const TakeExam = () => {
         )}
 
         {/* Navigation */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 24 }}>
+        <div className="exam-question-navigation">
           <button
+            type="button"
             onClick={() => setCurrentIndex((p) => Math.max(0, p - 1))}
             disabled={currentIndex === 0}
-            style={{
-              padding: '10px 20px',
-              borderRadius: 8,
-              border: `1px solid ${isDarkMode ? '#475569' : '#cbd5e1'}`,
-              color: isDarkMode ? '#f1f5f9' : '#0f172a',
-              background: isDarkMode ? '#1e293b' : 'white',
-              cursor: currentIndex === 0 ? 'not-allowed' : 'pointer',
-            }}
+            className="exam-nav-button exam-nav-previous"
           >
-            Previous
+            <ArrowLeft size={17} /> Previous
           </button>
 
           {currentIndex === questions.length - 1 ? (
             <button
+              type="button"
               onClick={() => setShowSubmitConfirmation(true)}
-              style={{
-                padding: '12px 28px',
-                background: '#16a34a',
-                color: 'white',
-                border: 'none',
-                borderRadius: 8,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              className="exam-nav-button exam-nav-submit"
             >
               Submit Exam
             </button>
           ) : (
             <button
+              type="button"
               onClick={() => setCurrentIndex((p) => Math.min(questions.length - 1, p + 1))}
-              style={{
-                padding: '10px 24px',
-                background: '#2563eb',
-                color: 'white',
-                border: 'none',
-                borderRadius: 8,
-                cursor: 'pointer',
-              }}
+              className="exam-nav-button exam-nav-next"
             >
-              Next
+              Next question <ArrowRight size={17} />
             </button>
           )}
         </div>
