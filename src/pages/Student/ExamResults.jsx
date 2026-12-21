@@ -68,6 +68,7 @@ const ExamResults = () => {
   const [tab, setTab] = useState('grades');
   const [exams, setExams] = useState([]);
   const [assigns, setAssigns] = useState([]);
+  const [savedCourseGrades, setSavedCourseGrades] = useState(null);
   const [loading, setLoading] = useState({ grades: true, exams: true, assignments: true });
   const [refreshing, setRefreshing] = useState({ grades: false, exams: false, assignments: false });
   const [error, setError] = useState({ grades: null, exams: null, assignments: null });
@@ -118,16 +119,55 @@ const ExamResults = () => {
     }
   };
 
-  useEffect(() => { loadExams(); loadAssignments(); }, []);
+  const loadSavedCourseGrades = async () => {
+    try {
+      const { data } = await api.get('/courses/my-grades/');
+      setSavedCourseGrades(Array.isArray(data?.courses) ? data.courses : []);
+    } catch (error) {
+      console.error('Failed to load saved course grades:', error);
+      setSavedCourseGrades(null);
+      toast.error(error.response?.data?.error || 'Could not load saved course grades.');
+    }
+  };
+
+  useEffect(() => {
+    loadExams();
+    loadAssignments();
+    loadSavedCourseGrades();
+  }, []);
 
   const refresh = () => {
     if (tab === 'exams') loadExams();
     else if (tab === 'assignments') loadAssignments();
-    else { loadExams(); loadAssignments(); }
+    else {
+      loadExams();
+      loadAssignments();
+      loadSavedCourseGrades();
+    }
   };
 
   // ---------- Derived ----------
-  const courseGrades = buildCourseGrades(exams, assigns);
+  const courseGrades = savedCourseGrades === null
+    ? buildCourseGrades(exams, assigns)
+    : savedCourseGrades.map((course) => {
+      const assessmentGrades = course.assessment_grades || {};
+      const quiz = Number(assessmentGrades.quiz?.obtained || 0);
+      const mid = Number(assessmentGrades.mid?.obtained || 0);
+      const assignment = Number(assessmentGrades.assignment?.obtained || 0);
+      const final = Number(assessmentGrades.final?.obtained || 0);
+      const total = quiz + mid + assignment + final;
+      return {
+        course_id: course.course_id,
+        course_code: course.course_code,
+        course_title: course.course_title,
+        quiz,
+        mid,
+        assignment,
+        final,
+        total,
+        ...letterGrade(total),
+      };
+    });
 
   // Bottom TOTAL = sum across all courses (marks only)
   const grandTotal = courseGrades.reduce((s, c) => s + c.total, 0);

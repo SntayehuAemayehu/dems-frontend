@@ -39,7 +39,7 @@ const ExamDetails = () => {
 
   const handleLaunchSEB = async () => {
     if (exam?.can_take_exam === false) {
-      alert(exam.exam_access_reason || 'A numeric course grade of 0 or higher is required to take this exam.');
+      alert(exam.exam_access_reason || 'You must be enrolled in this course to take the exam.');
       return;
     }
     if (!exam?.seb_available) {
@@ -160,7 +160,7 @@ const ExamDetails = () => {
           </div>
         ) : exam.can_take_exam === false ? (
           <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#fef2f2', color: '#991b1b', padding: '16px 32px', borderRadius: '12px', border: '1px solid #fecaca', fontSize: '16px', fontWeight: 600 }}>
-            <AlertCircle size={20} /> {exam.exam_access_reason || 'A numeric course grade of 0 or higher is required to take this exam.'}
+            <AlertCircle size={20} /> {exam.exam_access_reason || 'You must be enrolled in this course to take the exam.'}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>

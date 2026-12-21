@@ -266,14 +266,14 @@ const Exams = () => {
                           {isLaunching ? (
                             <><Loader size={16} className="spin" style={{ marginRight: '6px' }} /> Preparing SEB...</>
                           ) : exam.can_take_exam === false ? (
-                            'Grade required'
+                            'Enrollment required'
                           ) : (
                             <><Shield size={16} style={{ marginRight: '6px' }} /> Open with SEB</>
                           )}
                         </button>
                         {exam.can_take_exam === false && (
                           <span role="alert" style={{ alignSelf: 'center', color: '#b91c1c', fontSize: 12 }}>
-                            {exam.exam_access_reason || 'A numeric course grade is required.'}
+                            {exam.exam_access_reason || 'You must be enrolled in this course to take the exam.'}
                           </span>
                         )}
                       </>
