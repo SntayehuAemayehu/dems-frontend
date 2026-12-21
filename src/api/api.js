@@ -136,6 +136,13 @@ export const launchExamInSEB = async (examId) => {
     launcher.click();
     launcher.remove();
 };
+
+export const openSEBLaunchTab = (examId) => {
+    const launchTab = window.open(`/exams/${examId}/launch-seb`, '_blank');
+    if (!launchTab) return false;
+    launchTab.opener = null;
+    return true;
+};
 // ============================================================
 // REQUEST INTERCEPTOR - Add token to requests
 // ============================================================

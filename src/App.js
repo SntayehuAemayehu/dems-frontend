@@ -33,6 +33,7 @@ import TakeExam from './pages/Student/TakeExam';          // ✅ FIXED PATH
 import ExamResults from './pages/Student/ExamResults';
 import ExamDetails from './pages/Student/ExamDetails'; 
 import SEBReturn from './pages/Student/SEBReturn';
+import SEBLaunchPage from './pages/Student/SEBLaunchPage';
 import Payments from './pages/Student/Payments';
 import Profile from './pages/Student/Profile';
 import LiveClasses from './pages/Student/LiveClasses';
@@ -181,6 +182,11 @@ const AnimatedRoutes = () => {
               <ResetPassword />
             </>
           }
+        />
+
+        <Route
+          path="/exams/:examId/launch-seb"
+          element={<ProtectedRouteWithPayment roles={['STUDENT']}><SEBLaunchPage /></ProtectedRouteWithPayment>}
         />
 
         {/* Protected Routes - With MainLayout */}

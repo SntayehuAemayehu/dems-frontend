@@ -5,7 +5,7 @@ import {
   Clock, Calendar, FileText, CheckCircle, 
   ArrowLeft, Shield, AlertCircle, Award 
 } from 'lucide-react';
-import api, { launchExamInSEB } from '../../api/api';
+import api, { openSEBLaunchTab } from '../../api/api';
 
 const ExamDetails = () => {
   const { examId } = useParams();
@@ -47,11 +47,8 @@ const ExamDetails = () => {
       return;
     }
 
-    try {
-      await launchExamInSEB(exam.id);
-    } catch (launchError) {
-      console.error('Failed to launch exam with SEB:', launchError);
-      alert(launchError.response?.data?.error || 'Could not launch Safe Exam Browser.');
+    if (!openSEBLaunchTab(exam.id)) {
+      alert('Allow pop-ups to open the Safe Exam Browser launch page.');
     }
   };
 

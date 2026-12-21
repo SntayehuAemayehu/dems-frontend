@@ -4,7 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { Clock, Calendar, FileText, CheckCircle, Eye, Loader, ArrowLeft, Shield, BookOpen } from 'lucide-react';
 import { fetchExams } from '../../store/slices/examSlice';
-import api, { getAllPages, launchExamInSEB } from '../../api/api';
+import api, { getAllPages, openSEBLaunchTab } from '../../api/api';
 import toast from 'react-hot-toast';
 
 const Exams = () => {
@@ -67,8 +67,11 @@ const Exams = () => {
       }
 
       if (exam.seb_available) {
-        await launchExamInSEB(exam.id);
-        toast.success('Launching Safe Exam Browser...', { duration: 4000 });
+        if (openSEBLaunchTab(exam.id)) {
+          toast.success('SEB launch instructions opened in a new tab.');
+        } else {
+          toast.error('Allow pop-ups to open the Safe Exam Browser launch page.');
+        }
 
       } else {
         // Fallback: non-SEB exam

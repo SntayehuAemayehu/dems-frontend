@@ -58,7 +58,7 @@ const TakeExam = () => {
   const [teacherListening, setTeacherListening] = useState(false);
   const [microphoneStream, setMicrophoneStream] = useState(null);
   const [audioAlert, setAudioAlert] = useState(null);
-  const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
+  const [showAnswerReview, setShowAnswerReview] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const blurTimeoutRef = useRef(null);
   const submissionInProgressRef = useRef(false);
@@ -603,8 +603,41 @@ const TakeExam = () => {
         </div>
       )}
 
-      {!isQuestionMaximized && (
-        <aside className="exam-navigator" aria-label="Question navigator">
+      <aside className="exam-navigator" aria-label="Question navigator">
+        <div className="exam-proctor-panel">
+          {violationCount > 0 && (
+            <div
+              className="exam-proctor-notice"
+              style={{ background: violationCount >= 2 ? '#7f1d1d' : '#451a03' }}
+            >
+              Proctoring detections: <strong>{violationCount}/3</strong>
+              {violationCount >= 2 && <div>Next phone/extra-face detection submits the exam.</div>}
+            </div>
+          )}
+          {teacherListening && (
+            <div className="exam-proctor-notice" style={{ background: '#7f1d1d' }}>
+              Teacher is listening live. Audio is not recorded.
+            </div>
+          )}
+          <AIProctor
+            attemptId={attemptId}
+            examId={examId}
+            studentId={user?.id}
+            onViolation={handleViolation}
+            onAutoSubmit={(data) => handleSubmit(data.reason || 'Auto submitted by proctor')}
+            onControlMessage={handleLiveExamMessage}
+            handRaised={isHandRaised}
+            microphoneStream={microphoneStream}
+            audioAlert={audioAlert}
+            onTeacherListeningChange={setTeacherListening}
+          />
+          <p className="exam-proctor-caption">
+            Microphone audio is analyzed for speech and is not recorded.
+          </p>
+        </div>
+
+        {!isQuestionMaximized && (
+          <>
           <h2 className="exam-navigator-title">Your progress</h2>
           <div className="exam-progress-summary">
             <span>{answeredCount} of {questions.length} answered</span>
@@ -636,8 +669,9 @@ const TakeExam = () => {
             <span><i className="legend-current" /> Current question</span>
             <span>Empty = not answered</span>
           </div>
-        </aside>
-      )}
+          </>
+        )}
+      </aside>
 
       {/* Question and navigation */}
       <div
@@ -835,7 +869,7 @@ const TakeExam = () => {
           {currentIndex === questions.length - 1 ? (
             <button
               type="button"
-              onClick={() => setShowSubmitConfirmation(true)}
+              onClick={() => setShowAnswerReview(true)}
               className="exam-nav-button exam-nav-submit"
             >
               Submit Exam
@@ -852,129 +886,72 @@ const TakeExam = () => {
         </div>
       </div>
 
-      {/* Compact proctor view */}
-      <div style={{
-        position: 'fixed',
-        right: 16,
-        bottom: 16,
-        zIndex: 40,
-        width: 240,
-      }}>
-        {violationCount > 0 && (
-          <div
-            style={{
-              marginBottom: 8,
-              padding: 8,
-              background: violationCount >= 2 ? '#7f1d1d' : '#451a03',
-              borderRadius: 8,
-              color: 'white',
-              textAlign: 'center',
-              fontSize: 12,
-            }}
-          >
-            Proctoring detections: <strong>{violationCount}/3</strong>
-            {violationCount >= 2 && <div>Next phone/extra-face detection submits the exam.</div>}
-          </div>
-        )}
-        {teacherListening && (
-          <div style={{
-            marginBottom: 8,
-            padding: 8,
-            background: '#7f1d1d',
-            borderRadius: 8,
-            color: 'white',
-            textAlign: 'center',
-            fontSize: 12,
-          }}>
-            Teacher is listening live. Audio is not recorded.
-          </div>
-        )}
-        <AIProctor
-          attemptId={attemptId}
-          examId={examId}
-          studentId={user?.id}
-          onViolation={handleViolation}
-          onAutoSubmit={(data) => handleSubmit(data.reason || 'Auto submitted by proctor')}
-          onControlMessage={handleLiveExamMessage}
-          handRaised={isHandRaised}
-          microphoneStream={microphoneStream}
-          audioAlert={audioAlert}
-          onTeacherListeningChange={setTeacherListening}
-        />
-        <p style={{ margin: '6px 2px 0', color: isDarkMode ? '#cbd5e1' : '#475569', fontSize: 10 }}>
-          Microphone audio is analyzed for speech and is not recorded.
-        </p>
-      </div>
-
-      {showSubmitConfirmation && (
+      {showAnswerReview && (
         <div
+          className="exam-review-overlay"
           role="presentation"
-          onClick={() => !isSubmitting && setShowSubmitConfirmation(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 10000,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 20,
-            background: 'rgba(15,23,42,0.65)',
-          }}
+          onClick={() => !isSubmitting && setShowAnswerReview(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="submit-confirmation-title"
+            aria-labelledby="exam-review-title"
             onClick={(event) => event.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: 420,
-              padding: 24,
-              borderRadius: 14,
-              color: isDarkMode ? '#f1f5f9' : '#0f172a',
-              background: isDarkMode ? '#1e293b' : '#ffffff',
-              boxShadow: '0 20px 50px rgba(0,0,0,0.25)',
-            }}
+            className={`exam-review-dialog${isDarkMode ? ' exam-review-dark' : ''}`}
           >
-            <h2 id="submit-confirmation-title" style={{ margin: '0 0 10px', fontSize: 20 }}>
-              Submit your exam?
-            </h2>
-            <p style={{ margin: '0 0 24px', color: isDarkMode ? '#cbd5e1' : '#475569' }}>
-              You are about to submit your exam. Are you sure you want to continue?
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+            <header className="exam-review-header">
+              <div>
+                <span>Final check</span>
+                <h2 id="exam-review-title">Review your answers</h2>
+                <p>{answeredCount} of {questions.length} answered · Correct answers are not shown</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close answer review"
+                onClick={() => setShowAnswerReview(false)}
+                disabled={isSubmitting}
+              >
+                ×
+              </button>
+            </header>
+
+            <div className="exam-review-list">
+              {questions.map((question, index) => {
+                const answer = answers[question.id];
+                const hasAnswer = answer !== undefined && answer !== null && String(answer).trim() !== '';
+                return (
+                  <article className="exam-review-item" key={question.id}>
+                    <div className="exam-review-question">
+                      <span>Question {index + 1}</span>
+                      <p>{question.text}</p>
+                    </div>
+                    <div className={`exam-review-answer${hasAnswer ? '' : ' is-unanswered'}`}>
+                      <strong>Your answer</strong>
+                      <p>{hasAnswer ? String(answer) : 'Not answered'}</p>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            <footer className="exam-review-footer">
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => setShowSubmitConfirmation(false)}
-                style={{
-                  padding: '10px 16px',
-                  border: `1px solid ${isDarkMode ? '#475569' : '#cbd5e1'}`,
-                  borderRadius: 8,
-                  color: isDarkMode ? '#f1f5f9' : '#334155',
-                  background: 'transparent',
-                  cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                }}
+                onClick={() => setShowAnswerReview(false)}
+                className="exam-review-back"
               >
-                Cancel
+                Back to exam
               </button>
               <button
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => handleSubmit('User submitted')}
-                style={{
-                  padding: '10px 18px',
-                  border: 'none',
-                  borderRadius: 8,
-                  color: 'white',
-                  background: '#16a34a',
-                  cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                  opacity: isSubmitting ? 0.7 : 1,
-                }}
+                className="exam-review-confirm"
               >
-                {isSubmitting ? 'Submitting...' : 'Yes, submit'}
+                {isSubmitting ? 'Submitting...' : 'Confirm and submit'}
               </button>
-            </div>
+            </footer>
           </div>
         </div>
       )}
