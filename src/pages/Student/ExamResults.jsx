@@ -147,14 +147,41 @@ const ExamResults = () => {
   };
 
   // ---------- Derived ----------
+  const liveCourseGrades = buildCourseGrades(exams, assigns);
   const courseGrades = savedCourseGrades === null
-    ? buildCourseGrades(exams, assigns)
+    ? liveCourseGrades
     : savedCourseGrades.map((course) => {
       const assessmentGrades = course.assessment_grades || {};
-      const quiz = Number(assessmentGrades.quiz?.obtained || 0);
-      const mid = Number(assessmentGrades.mid?.obtained || 0);
-      const assignment = Number(assessmentGrades.assignment?.obtained || 0);
-      const final = Number(assessmentGrades.final?.obtained || 0);
+      const liveCourse = liveCourseGrades.find((item) =>
+        item.course_id != null
+          ? item.course_id === course.course_id
+          : item.course_code === course.course_code
+      );
+      const savedQuiz = Number(assessmentGrades.quiz?.obtained || 0);
+      const savedMid = Number(assessmentGrades.mid?.obtained || 0);
+      const savedAssignment = Number(assessmentGrades.assignment?.obtained || 0);
+      const savedFinal = Number(assessmentGrades.final?.obtained || 0);
+      const courseKeyMatches = (result) =>
+        result.course_id != null
+          ? result.course_id === course.course_id
+          : (result.course_code || result.exam?.course_code) === course.course_code;
+      const hasLiveQuiz = exams.some((result) =>
+        courseKeyMatches(result)
+        && (result.exam_type || result.exam?.exam_type || '').toUpperCase() === 'QUIZ'
+      );
+      const hasLiveMid = exams.some((result) =>
+        courseKeyMatches(result)
+        && ['MID', 'MIDTERM'].includes((result.exam_type || result.exam?.exam_type || '').toUpperCase())
+      );
+      const hasLiveFinal = exams.some((result) =>
+        courseKeyMatches(result)
+        && (result.exam_type || result.exam?.exam_type || '').toUpperCase() === 'FINAL'
+      );
+      const hasLiveAssignment = assigns.some((result) => courseKeyMatches(result));
+      const quiz = hasLiveQuiz ? Number(liveCourse?.quiz || 0) : savedQuiz;
+      const mid = hasLiveMid ? Number(liveCourse?.mid || 0) : savedMid;
+      const assignment = hasLiveAssignment ? Number(liveCourse?.assignment || 0) : savedAssignment;
+      const final = hasLiveFinal ? Number(liveCourse?.final || 0) : savedFinal;
       const total = quiz + mid + assignment + final;
       return {
         course_id: course.course_id,
