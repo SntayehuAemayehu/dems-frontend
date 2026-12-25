@@ -53,6 +53,83 @@
   --dems-shadow-lg: 0 25px 60px -15px rgba(0, 0, 0, 0.6);
 }
 
+html.dark .login-page {
+  color: #e2e8f0;
+}
+
+html.dark .login-page .login-panel {
+  background: rgba(15, 23, 42, .94) !important;
+  border-color: rgba(148, 163, 184, .25) !important;
+}
+
+html.dark .login-page .login-panel h1,
+html.dark .login-page .login-panel label,
+html.dark .login-page .login-panel [style*="color: #0f172a"],
+html.dark .login-page .login-panel [style*="color: #334155"] {
+  color: #e2e8f0 !important;
+}
+
+html.dark .login-page .login-panel p,
+html.dark .login-page .login-panel button:not([type="submit"]) {
+  color: #cbd5e1 !important;
+}
+
+html.dark .login-page .login-panel input {
+  border-color: #475569 !important;
+  background: #0f172a !important;
+  color: #f8fafc !important;
+}
+
+html.dark .login-page .login-panel input::placeholder {
+  color: #94a3b8 !important;
+}
+
+html.dark .register-page {
+  color: #e2e8f0;
+}
+
+html.dark .register-page .register-panel {
+  background: rgba(15, 23, 42, .94) !important;
+  border-color: rgba(148, 163, 184, .25) !important;
+}
+
+html.dark .register-page .register-panel h1,
+html.dark .register-page .register-panel label,
+html.dark .register-page .register-panel [style*="color: #0f172a"],
+html.dark .register-page .register-panel [style*="color: #334155"],
+html.dark .register-page .register-panel [style*="color: #1e293b"] {
+  color: #e2e8f0 !important;
+}
+
+html.dark .register-page .register-panel p,
+html.dark .register-page .register-panel [style*="color: #64748b"] {
+  color: #cbd5e1 !important;
+}
+
+html.dark .register-page .register-panel input,
+html.dark .register-page .register-panel select {
+  border-color: #475569 !important;
+  background: #0f172a !important;
+  color: #f8fafc !important;
+}
+
+html.dark .register-page .register-panel input::placeholder,
+html.dark .register-page .register-panel option {
+  color: #cbd5e1 !important;
+}
+
+html.dark .register-page .register-panel button:not([type="submit"]) {
+  color: #cbd5e1;
+}
+
+html.dark .register-page .register-panel::-webkit-scrollbar-track {
+  background: #1e293b;
+}
+
+html.dark .register-page .register-panel::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+
 /* ---------- Motion keyframes ---------- */
 @keyframes dems-spin { to { transform: rotate(360deg); } }
 @keyframes dems-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }

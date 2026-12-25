@@ -39,6 +39,7 @@ import Profile from './pages/Student/Profile';
 import LiveClasses from './pages/Student/LiveClasses';
 import DocumentUpload from './pages/Student/DocumentUpload';
 import AssignmentResults from './pages/Student/AssignmentResults';
+import DepartmentSelection from './pages/Student/DepartmentSelection';
 
 // Live Class Component
 import LiveClass from './pages/LiveClass';
@@ -61,6 +62,7 @@ import FinanceDashboard from './pages/Finance/FinanceDashboard';
 // Registrar Pages
 import RegistrarDashboard from './pages/Registrar/RegistrarDashboard';
 import RegistrarResults from './pages/Registrar/RegistrarResults';
+import DepartmentPlacements from './pages/Registrar/DepartmentPlacements';
 
 // Department Head Pages
 import DeptDashboard from './pages/DepartmentHead/DeptDashboard';
@@ -219,6 +221,7 @@ const AnimatedRoutes = () => {
           <Route path="/live-classes" element={<ProtectedRouteWithPayment roles={['STUDENT', 'TEACHER']}><LiveClasses /></ProtectedRouteWithPayment>} />
           <Route path="/upload-documents" element={<ProtectedRoute roles={['STUDENT']}><DocumentUpload /></ProtectedRoute>} />
           <Route path="/assignment-results" element={<ProtectedRoute roles={['STUDENT']}><AssignmentResults /></ProtectedRoute>} />
+          <Route path="/department-selection" element={<ProtectedRoute roles={['STUDENT']}><DepartmentSelection /></ProtectedRoute>} />
           <Route path="/live-class/:courseId" element={<ProtectedRouteWithPayment roles={['STUDENT', 'TEACHER']}><LiveClass /></ProtectedRouteWithPayment>} />
           <Route path="/enroll-face" element={<ProtectedRoute roles={['STUDENT', 'TEACHER']}><EnrollFacePage /></ProtectedRoute>} />
           
@@ -243,6 +246,7 @@ const AnimatedRoutes = () => {
           {/* Registrar Routes */}
           <Route path="/registrar/dashboard" element={<ProtectedRoute roles={['REGISTRAR', 'ADMIN']}><RegistrarDashboard /></ProtectedRoute>} />
           <Route path="/registrar/results" element={<ProtectedRoute roles={['REGISTRAR', 'ADMIN']}><RegistrarResults /></ProtectedRoute>} />
+          <Route path="/registrar/department-placements" element={<ProtectedRoute roles={['REGISTRAR', 'ADMIN']}><DepartmentPlacements /></ProtectedRoute>} />
 
           {/* Department Head Routes */}
           <Route path="/dept/dashboard" element={<ProtectedRoute roles={['DEPT_HEAD']}><DeptDashboard /></ProtectedRoute>} />

@@ -14,6 +14,7 @@ import api from '../../api/api';
 import AnimatedBackground from '../../components/Motion/AnimatedBackground';
 import Auth3DScene from '../../components/Motion/Auth3DScene';
 import { TiltCard, PageTransition } from '../../components/Motion/MotionPrimitives';
+import { useDarkMode } from '../../context/DarkModeContext';
 import '../../styles/design-system.css';
 import '../../styles/animations.css';
 
@@ -40,6 +41,7 @@ const Login = () => {
   const dispatch = useDispatch();
   const location = useLocation();
   const navigate = useNavigate();
+  const { isDarkMode } = useDarkMode();
   const { isLoading } = useSelector((state) => state.auth);
   const [sebLoginLoading, setSebLoginLoading] = useState(false);
   const sebLoginStarted = useRef(false);
@@ -200,12 +202,12 @@ const Login = () => {
           alignItems: 'center',
           justifyContent: 'center',
           padding: '24px',
-          background: '#ffffff',
+          background: isDarkMode ? '#0f172a' : '#f8fafc',
           
           position: 'relative',
           overflow: 'hidden',
         }}>
-          <AnimatedBackground dark={false} density={40} showLines={false} />
+          <AnimatedBackground dark={isDarkMode} density={40} showLines={false} />
           <Auth3DScene variant="forgot" intensity={1} />
           <motion.div
             style={{ position: 'fixed', top: '-10%', left: '-10%', width: 500, height: 500, borderRadius: '50%', background: 'radial-gradient(circle, rgba(59,130,246,0.16) 0%, transparent 70%)', filter: 'blur(40px)', zIndex: -1, pointerEvents: 'none' }}
@@ -219,12 +221,13 @@ const Login = () => {
           <div style={{ position: 'relative', zIndex: 2, width: '100%', maxWidth: 440 }}>
             <TiltCard intensity={12}>
               <motion.div
+                className="login-panel"
                 initial={{ opacity: 0, y: 40, scale: 0.94 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
                 style={{
                   position: 'relative',
-                  background: 'rgba(255,255,255,0.85)',
+                  background: isDarkMode ? 'rgba(15,23,42,0.94)' : 'rgba(255,255,255,0.85)',
                   backdropFilter: 'blur(20px)',
                   WebkitBackdropFilter: 'blur(20px)',
                   borderRadius: '16px',
@@ -232,7 +235,7 @@ const Login = () => {
                   maxWidth: '440px',
                   width: '100%',
                   boxShadow: '0 40px 80px -20px rgba(79,70,229,0.35), 0 20px 40px -20px rgba(15,23,42,0.15)',
-                  border: '1px solid rgba(255,255,255,0.5)',
+                  border: `1px solid ${isDarkMode ? 'rgba(148,163,184,0.25)' : 'rgba(255,255,255,0.5)'}`,
                   overflow: 'hidden',
                   transform: 'translateZ(0)',
                 }}
@@ -385,7 +388,7 @@ const Login = () => {
                           marginTop: '24px',
                           padding: '12px 32px',
                           background: '#3b82f6',
-                          color: 'white',
+                          color: isDarkMode ? '#e2e8f0' : '#0f172a',
                           border: 'none',
                           borderRadius: '8px',
                           fontSize: '16px',
@@ -530,7 +533,7 @@ const Login = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: '#0f172a',
+        background: isDarkMode ? '#0f172a' : '#f8fafc',
         color: 'white',
         fontSize: '18px',
         fontWeight: 600,
@@ -543,17 +546,17 @@ const Login = () => {
   // ============= LOGIN SCREEN =============
   return (
     <PageTransition>
-      <div style={{
+      <div className="login-page" style={{
         minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '24px',
-        background: '#0f172a',
+        background: isDarkMode ? '#0f172a' : '#f8fafc',
         position: 'relative',
         overflow: 'hidden',
       }}>
-        <AnimatedBackground dark={false} density={40} showLines={false} />
+        <AnimatedBackground dark={isDarkMode} density={40} showLines={false} />
         <Auth3DScene variant="default" intensity={1} />
         <motion.div
           style={{ position: 'fixed', top: '-10%', left: '-10%', width: 500, height: 500, borderRadius: '50%', background: 'radial-gradient(circle, rgba(139,92,246,0.20) 0%, transparent 70%)', filter: 'blur(40px)', zIndex: -1, pointerEvents: 'none' }}
@@ -567,13 +570,13 @@ const Login = () => {
         <div style={{ position: 'relative', zIndex: 2, width: '100%', maxWidth: 440 }}>
           <TiltCard intensity={12}>
             <motion.div
-              className={shake ? 'shake' : ''}
+              className={`login-panel ${shake ? 'shake' : ''}`}
               initial={{ opacity: 0, y: 40, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
               style={{
                 position: 'relative',
-                background: 'rgba(255,255,255,0.85)',
+                background: isDarkMode ? 'rgba(15,23,42,0.94)' : 'rgba(255,255,255,0.85)',
                 backdropFilter: 'blur(20px)',
                 WebkitBackdropFilter: 'blur(20px)',
                 borderRadius: '16px',
@@ -581,7 +584,7 @@ const Login = () => {
                 maxWidth: '440px',
                 width: '100%',
                 boxShadow: '0 40px 80px -20px rgba(79,70,229,0.35), 0 20px 40px -20px rgba(15,23,42,0.15)',
-                border: '1px solid rgba(255,255,255,0.5)',
+                border: `1px solid ${isDarkMode ? 'rgba(148,163,184,0.25)' : 'rgba(255,255,255,0.5)'}`,
                 overflow: 'hidden',
                 transform: 'translateZ(0)',
               }}

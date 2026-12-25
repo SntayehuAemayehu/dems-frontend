@@ -791,30 +791,40 @@ const TakeExam = () => {
             <h2 className="exam-question-text" style={{ fontSize: questionFontSize }}>{q.text}</h2>
 
             {q.type === 'MCQ' &&
-              q.options?.map((opt, i) => (
+              (() => {
+                const mcqOptions = Array.isArray(q.options)
+                  ? q.options.map((text, index) => ({
+                      letter: ['A', 'B', 'C', 'D'][index],
+                      text,
+                    })).filter((option) => option.text !== '' && option.text !== null)
+                  : Object.entries(q.options || {}).map(([letter, text]) => ({ letter, text }));
+
+                return mcqOptions.map(({ letter, text }) => (
                 <label
-                  key={i}
+                  key={letter}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: 12,
                     padding: '14px 16px',
-                    border: answers[q.id] === opt ? '2px solid #2563eb' : `1px solid ${isDarkMode ? '#475569' : '#e2e8f0'}`,
+                    border: answers[q.id] === letter ? '2px solid #2563eb' : `1px solid ${isDarkMode ? '#475569' : '#e2e8f0'}`,
                     borderRadius: 10,
                     marginBottom: 10,
                     cursor: 'pointer',
-                    background: answers[q.id] === opt ? (isDarkMode ? '#1e3a8a' : '#eff6ff') : (isDarkMode ? '#0f172a' : 'white'),
+                    background: answers[q.id] === letter ? (isDarkMode ? '#1e3a8a' : '#eff6ff') : (isDarkMode ? '#0f172a' : 'white'),
                   }}
                 >
                   <input
                     type="radio"
                     name={`q-${q.id}`}
-                    checked={answers[q.id] === opt}
-                    onChange={() => setAnswers({ ...answers, [q.id]: opt })}
+                    checked={answers[q.id] === letter}
+                    onChange={() => setAnswers((current) => ({ ...current, [q.id]: letter }))}
                   />
-                  <span style={{ fontSize: questionFontSize }}>{opt}</span>
+                  <strong style={{ minWidth: 24, fontSize: questionFontSize }}>{letter}</strong>
+                  <span style={{ fontSize: questionFontSize }}>{text}</span>
                 </label>
-              ))}
+                ));
+              })()}
 
             {q.type === 'TF' && (
               <div style={{ display: 'flex', gap: 16 }}>

@@ -10,6 +10,7 @@ import { Eye, EyeOff, Mail, Lock, User, Phone, School, ChevronDown, AlertCircle,
 import { motion, AnimatePresence } from 'motion/react';
 import toast from 'react-hot-toast';
 import api from '../../api/api';
+import { useDarkMode } from '../../context/DarkModeContext';
 import AnimatedBackground from '../../components/Motion/AnimatedBackground';
 import Auth3DScene from '../../components/Motion/Auth3DScene';
 import { TiltCard, PageTransition } from '../../components/Motion/MotionPrimitives';
@@ -44,6 +45,7 @@ const Register = () => {
     semester: '',
   });
   const navigate = useNavigate();
+  const { isDarkMode } = useDarkMode();
 
   // ✅ Fetch departments from database
   const fetchDepartments = useCallback(async () => {
@@ -230,17 +232,17 @@ const Register = () => {
 
   return (
     <PageTransition>
-      <div style={{
+      <div className="register-page" style={{
         minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '24px',
-        background: '#ffffff',
+        background: isDarkMode ? '#0f172a' : '#f8fafc',
         position: 'relative',
         overflow: 'hidden',
       }}>
-        <AnimatedBackground dark={false} density={40} showLines={false} />
+        <AnimatedBackground dark={isDarkMode} density={40} showLines={false} />
         <Auth3DScene variant="register" intensity={1} />
         <motion.div
           style={{ position: 'fixed', top: '-10%', left: '-10%', width: 500, height: 500, borderRadius: '50%', background: 'radial-gradient(circle, rgba(16,185,129,0.16) 0%, transparent 70%)', filter: 'blur(40px)', zIndex: -1, pointerEvents: 'none' }}
@@ -254,12 +256,13 @@ const Register = () => {
         <div style={{ position: 'relative', zIndex: 2, width: '100%', maxWidth: 520 }}>
           <TiltCard intensity={12}>
             <motion.div
+              className="register-panel"
               initial={{ opacity: 0, y: 40, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
               style={{
                 position: 'relative',
-                background: 'rgba(255,255,255,0.85)',
+                background: isDarkMode ? 'rgba(15,23,42,0.94)' : 'rgba(255,255,255,0.85)',
                 backdropFilter: 'blur(20px)',
                 WebkitBackdropFilter: 'blur(20px)',
                 borderRadius: '16px',
@@ -267,7 +270,7 @@ const Register = () => {
                 maxWidth: '520px',
                 width: '100%',
                 boxShadow: '0 40px 80px -20px rgba(79,70,229,0.35), 0 20px 40px -20px rgba(15,23,42,0.15)',
-                border: '1px solid rgba(255,255,255,0.5)',
+                border: `1px solid ${isDarkMode ? 'rgba(148,163,184,0.25)' : 'rgba(255,255,255,0.5)'}`,
                 maxHeight: '90vh',
                 overflowY: 'auto',
                 transform: 'translateZ(0)',

@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSelector } from 'react-redux';
+import { useDarkMode } from '../../context/DarkModeContext';
 import { Modal } from 'antd';
 import {
   MessageSquare, X, Send, Users, User, RefreshCw, ChevronLeft,
@@ -92,6 +93,7 @@ const getChatMediaUrl = (file) => {
 // =========================================================
 const ChatWidget = () => {
   const { user, isAuthenticated } = useSelector((s) => s.auth || {});
+  const { isDarkMode } = useDarkMode();
 
   // ------- state -------
   const [isOpen, setIsOpen] = useState(false);
@@ -1572,7 +1574,7 @@ const ChatWidget = () => {
 
   // ------- open panel -------
   return (
-    <div className={`chat-window ${isFullScreen || isCallFullScreen ? 'chat-window-fullscreen' : ''}`} style={{
+    <div className={`chat-window${isDarkMode ? ' chat-window-dark' : ''} ${isFullScreen || isCallFullScreen ? 'chat-window-fullscreen' : ''}`} style={{
       position: 'fixed',
       ...(isFullScreen || isCallFullScreen
         ? {
@@ -1589,9 +1591,9 @@ const ChatWidget = () => {
           width: 'min(760px, calc(100vw - 32px))',
           height: 'min(560px, calc(100dvh - 32px))',
         }),
-      background: '#fff', borderRadius: 14,
+      background: isDarkMode ? '#0f172a' : '#fff', borderRadius: 14,
       boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
-      border: '1px solid #e2e8f0',
+      border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
       zIndex: isCallFullScreen ? 10000 : 1000, display: 'flex', flexDirection: 'column',
       overflow: 'hidden', boxSizing: 'border-box',
     }}>
@@ -2691,6 +2693,82 @@ const ChatWidget = () => {
           .chat-sidebar { flex-basis: 100%; border-right: 0; }
           .chat-workspace-selected .chat-sidebar { display: none; }
           .chat-window-header { min-height: 64px; padding: 10px 12px; }
+        }
+        .chat-window-dark .chat-workspace,
+        .chat-window-dark .chat-thread {
+          background: #0f172a !important;
+          color: #e2e8f0;
+        }
+        .chat-window-dark .chat-sidebar {
+          border-color: #334155 !important;
+          background: #111827 !important;
+        }
+        .chat-window-dark .chat-sidebar-heading h2,
+        .chat-window-dark .chat-room-heading strong,
+        .chat-window-dark .chat-contact-copy strong,
+        .chat-window-dark .chat-empty-state h2 {
+          color: #e2e8f0 !important;
+        }
+        .chat-window-dark .chat-sidebar-heading span,
+        .chat-window-dark .chat-presence-label,
+        .chat-window-dark .chat-room-presence,
+        .chat-window-dark .chat-room-preview,
+        .chat-window-dark .chat-contact-status,
+        .chat-window-dark .chat-empty-state {
+          color: #94a3b8 !important;
+        }
+        .chat-window-dark .chat-actions-menu,
+        .chat-window-dark .chat-room-search,
+        .chat-window-dark .chat-contact-item {
+          border-color: #334155 !important;
+          background: #1e293b !important;
+          color: #e2e8f0 !important;
+        }
+        .chat-window-dark .chat-actions-menu button,
+        .chat-window-dark .chat-room-search input {
+          color: #e2e8f0 !important;
+        }
+        .chat-window-dark .chat-room-item:hover,
+        .chat-window-dark .chat-room-item-active,
+        .chat-window-dark .chat-contact-item:hover:not(:disabled) {
+          background: #334155 !important;
+        }
+        .chat-window-dark .chat-window-header .chat-member-count {
+          color: inherit;
+        }
+        .chat-window-dark input:not([type="checkbox"]),
+        .chat-window-dark textarea,
+        .chat-window-dark select {
+          border-color: #475569 !important;
+          background: #0f172a !important;
+          color: #f1f5f9 !important;
+        }
+        .chat-window-dark [style*="background: #fff"],
+        .chat-window-dark [style*="background: rgb(255, 255, 255)"],
+        .chat-window-dark [style*="background: white"],
+        .chat-window-dark [style*="background: #f8fafc"],
+        .chat-window-dark [style*="background: rgb(248, 250, 252)"],
+        .chat-window-dark [style*="background: #f1f5f9"],
+        .chat-window-dark [style*="background: rgb(241, 245, 249)"] {
+          background: #1e293b !important;
+          color: #e2e8f0 !important;
+          border-color: #334155 !important;
+        }
+        .chat-window-dark [style*="color: #0f172a"],
+        .chat-window-dark [style*="color: #1e293b"],
+        .chat-window-dark [style*="color: #172554"],
+        .chat-window-dark [style*="color: #334155"],
+        .chat-window-dark [style*="color: #475569"],
+        .chat-window-dark [style*="color: #64748b"] {
+          color: #cbd5e1 !important;
+        }
+        .chat-window-dark [style*="color: rgb(15, 23, 42)"],
+        .chat-window-dark [style*="color: rgb(30, 41, 59)"],
+        .chat-window-dark [style*="color: rgb(23, 37, 84)"],
+        .chat-window-dark [style*="color: rgb(51, 65, 85)"],
+        .chat-window-dark [style*="color: rgb(71, 85, 105)"],
+        .chat-window-dark [style*="color: rgb(100, 116, 139)"] {
+          color: #cbd5e1 !important;
         }
       `}</style>
     </div>

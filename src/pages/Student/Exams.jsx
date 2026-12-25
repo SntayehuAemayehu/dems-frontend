@@ -86,7 +86,9 @@ const Exams = () => {
   };
 
   // ✅ Grouping logic
-  const publishedExams = localExams.filter(e => e.is_published === true);
+  const publishedExams = localExams.filter(
+    (exam) => exam.is_published === true && exam.can_take_exam !== false,
+  );
   
   const coursesMap = {};
   publishedExams.forEach(exam => {

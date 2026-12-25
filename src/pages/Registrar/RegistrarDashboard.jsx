@@ -10,7 +10,7 @@ import {
   Users, UserPlus, CheckCircle, XCircle, Clock,
   Search, Filter, RefreshCw, Download,
   CreditCard, FileText, Bell, Upload, Eye,
-  Send, Check, X, DollarSign
+  Send, Check, X, DollarSign, Building2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/api';
@@ -1052,6 +1052,27 @@ const RegistrarDashboard = () => {
           >
             <FileText size={18} />
             Results & Certificates
+          </button>
+
+          <button
+            className="premium-dashboard-header-button"
+            type="button"
+            onClick={() => navigate('/registrar/department-placements')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 20px',
+              background: '#7c3aed',
+              border: 'none',
+              borderRadius: '8px',
+              color: 'white',
+              cursor: 'pointer',
+              transition: 'all 0.3s ease',
+            }}
+          >
+            <Building2 size={18} />
+            Manage Departments
           </button>
 
           <button

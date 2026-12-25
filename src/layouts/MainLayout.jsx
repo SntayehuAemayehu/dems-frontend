@@ -6,7 +6,7 @@ import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   LayoutDashboard, BookOpen, FileText, CreditCard, User,
-  LogOut, Menu, X, ChevronDown, GraduationCap, Video, Newspaper, Fingerprint,
+  LogOut, Menu, X, ChevronDown, GraduationCap, Video, Newspaper, Fingerprint, Building2,
   BarChart3, Sun, Moon, MessageCircle, Sparkles,Map, Trophy, Award, TrendingUp
 } from 'lucide-react';
 import { logout } from '../store/slices/authSlice';
@@ -23,7 +23,40 @@ const MainLayout = () => {
   const { user } = useSelector((state) => state.auth || {});
   const { isDarkMode, toggleDarkMode } = useDarkMode();
   const [faceEnrolled, setFaceEnrolled] = useState(null);
+  const [canSelectDepartment, setCanSelectDepartment] = useState(false);
   const isStudent = user?.role?.toUpperCase() === 'STUDENT';
+
+  useEffect(() => {
+    if (!isStudent) {
+      setCanSelectDepartment(false);
+      return undefined;
+    }
+
+    let active = true;
+    const refreshDepartmentEligibility = () => {
+      api.get('/auth/student/department-placement/')
+        .then(({ data }) => {
+          if (active) {
+            setCanSelectDepartment(Boolean(
+              data?.eligible
+              && (!data?.application || data.application.status === 'REJECTED'),
+            ));
+          }
+        })
+        .catch((error) => {
+          console.error('Could not load department selection eligibility:', error);
+          if (active) setCanSelectDepartment(false);
+        });
+    };
+    const handlePlacementUpdate = () => refreshDepartmentEligibility();
+    window.addEventListener('department-placement-updated', handlePlacementUpdate);
+    refreshDepartmentEligibility();
+
+    return () => {
+      active = false;
+      window.removeEventListener('department-placement-updated', handlePlacementUpdate);
+    };
+  }, [isStudent, location.pathname]);
 
   useEffect(() => {
     if (!isStudent || !['/dashboard', '/enroll-face'].includes(location.pathname)) return undefined;
@@ -56,6 +89,9 @@ const MainLayout = () => {
       { name: 'Exams', href: '/exams', icon: FileText },
       { name: 'Live Classes', href: '/live-classes', icon: Video },
       { name: 'Payments', href: '/payments', icon: CreditCard },
+      ...(canSelectDepartment
+        ? [{ name: 'Department Selection', href: '/department-selection', icon: Building2 }]
+        : []),
       { name: 'Results', href: '/results', icon: BarChart3 },
       { name: 'Profile', href: '/profile', icon: User },
       { name: 'AI Insights', href: '/ai-insights', icon: Sparkles },
@@ -85,6 +121,8 @@ const MainLayout = () => {
     ],
     REGISTRAR: [
       { name: 'Dashboard', href: '/registrar/dashboard', icon: LayoutDashboard },
+      { name: 'Department Placement', href: '/registrar/department-placements', icon: Building2 },
+      { name: 'Results & Certificates', href: '/registrar/results', icon: Building2 },
       { name: 'Profile', href: '/profile', icon: User },
     ],
     DEPT_HEAD: [

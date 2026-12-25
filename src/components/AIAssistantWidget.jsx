@@ -1,7 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import api from '../api/api';
+import { useDarkMode } from '../context/DarkModeContext';
 
 const AIAssistantWidget = () => {
+  const { isDarkMode } = useDarkMode();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -125,6 +127,12 @@ const AIAssistantWidget = () => {
           border: 1px solid #e2e8f0;
         }
 
+        .ai-chat-window-dark {
+          background: #0f172a;
+          border-color: #334155;
+          color: #e2e8f0;
+        }
+
         .speak-btn:hover {
           background: #dbeafe !important;
           transform: scale(1.1);
@@ -140,7 +148,7 @@ const AIAssistantWidget = () => {
       `}</style>
 
       {isOpen && (
-        <div className="ai-chat-window">
+        <div className={`ai-chat-window${isDarkMode ? ' ai-chat-window-dark' : ''}`}>
           <div style={{ padding: '9px 12px', background: '#2563eb', color: 'white', fontWeight: 'bold', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontSize: '17px' }}>🤖</span>
@@ -158,7 +166,7 @@ const AIAssistantWidget = () => {
             </div>
           </div>
           
-          <div style={{ flex: 1, padding: '12px', overflowY: 'auto', background: '#f8fafc' }}>
+          <div style={{ flex: 1, padding: '12px', overflowY: 'auto', background: isDarkMode ? '#111827' : '#f8fafc' }}>
             {messages.length === 0 && (
               <div style={{ textAlign: 'center', color: '#94a3b8', marginTop: '16px', fontSize: '13px' }}>
                 Hi! I am your AI assistant. Ask me anything about the DEMS system!
@@ -174,9 +182,15 @@ const AIAssistantWidget = () => {
                   flexDirection: msg.role === 'user' ? 'row-reverse' : 'row',
                 }}>
                   <span style={{ 
-                    background: msg.role === 'user' ? '#dbeafe' : '#ffffff', 
-                    color: msg.role === 'user' ? '#1e40af' : '#0f172a',
-                    border: msg.role === 'ai' ? '1px solid #e2e8f0' : 'none',
+                    background: msg.role === 'user'
+                      ? (isDarkMode ? '#1e3a8a' : '#dbeafe')
+                      : (isDarkMode ? '#1e293b' : '#ffffff'),
+                    color: msg.role === 'user'
+                      ? (isDarkMode ? '#dbeafe' : '#1e40af')
+                      : (isDarkMode ? '#f1f5f9' : '#0f172a'),
+                    border: msg.role === 'ai'
+                      ? `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`
+                      : 'none',
                     padding: '8px 10px', 
                     borderRadius: '12px', 
                     display: 'inline-block',
@@ -193,8 +207,8 @@ const AIAssistantWidget = () => {
                       onClick={() => speakText(msg.text, i)}
                       title={speakingIndex === i ? "Stop speaking" : "Listen to this answer"}
                       style={{
-                        background: speakingIndex === i ? '#2563eb' : '#f1f5f9',
-                        color: speakingIndex === i ? 'white' : '#2563eb',
+                        background: speakingIndex === i ? '#2563eb' : (isDarkMode ? '#334155' : '#f1f5f9'),
+                        color: speakingIndex === i ? 'white' : (isDarkMode ? '#bfdbfe' : '#2563eb'),
                         border: 'none',
                         borderRadius: '50%',
                         width: '28px',
@@ -216,20 +230,20 @@ const AIAssistantWidget = () => {
               </div>
             ))}
             {loading && (
-              <div style={{ textAlign: 'left', color: '#64748b', fontSize: '13px', fontStyle: 'italic' }}>
+              <div style={{ textAlign: 'left', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '13px', fontStyle: 'italic' }}>
                 AI is thinking...
               </div>
             )}
             <div ref={messagesEndRef} />
           </div>
 
-          <div style={{ padding: '9px', borderTop: '1px solid #e2e8f0', display: 'flex', gap: '6px', background: 'white' }}>
+          <div style={{ padding: '9px', borderTop: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, display: 'flex', gap: '6px', background: isDarkMode ? '#1e293b' : 'white' }}>
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
               placeholder="Ask me anything..."
-              style={{ flex: 1, minWidth: 0, padding: '8px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
+              style={{ flex: 1, minWidth: 0, padding: '8px', border: `1px solid ${isDarkMode ? '#475569' : '#cbd5e1'}`, borderRadius: '8px', outline: 'none', fontSize: '13px', background: isDarkMode ? '#0f172a' : '#fff', color: isDarkMode ? '#f1f5f9' : '#0f172a' }}
             />
             <button
               onClick={sendMessage}
